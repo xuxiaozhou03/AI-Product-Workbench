@@ -23,6 +23,7 @@
 - [结构化 PRD 模型与 Markdown 渲染器](src/domain/prd-document.ts)
 - [持久化 Repository 接口](src/domain/repositories.ts)
 - [SQLite 初始化入口](src/infrastructure/persistence/sqlite.ts)
+- [SQLite 工作区 Repository 初版](src/infrastructure/persistence/workspace-repository.ts)
 - [SQLite 初始迁移](src-tauri/migrations/001_initial.sql)
 
 ## 已确认的技术决策
@@ -50,7 +51,7 @@
 
 当前仓库已包含 Tauri 2 + React + Vite + Tailwind CSS 的桌面原型骨架。
 
-环境要求：Node.js（建议 20+）、Rust stable，以及 Tauri 对应平台的系统依赖。
+环境要求：Node.js（建议 20+）、Rust stable（当前 Tauri SQL 插件文档要求 Rust 1.94+），以及 Tauri 对应平台的系统依赖。
 
 ```bash
 npm install
