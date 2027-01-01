@@ -456,56 +456,154 @@ fn rollback_workspace_restore(
     if failures.is_empty() { Ok(()) } else { Err(failures.join("；")) }
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RestoreJournal {
+    previous_dir: String,
+    old_db: bool,
+    old_assets: bool,
+    state: String,
+}
+
+fn write_restore_journal(app_data: &Path, journal: &RestoreJournal) -> Result<(), String> {
+    let path = app_data.join("restore-journal.json");
+    let temporary = app_data.join("restore-journal.tmp");
+    let bytes = serde_json::to_vec(journal).map_err(|error| error.to_string())?;
+    std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
+    std::fs::rename(&temporary, &path).map_err(|error| error.to_string())
+}
+
+fn recover_interrupted_workspace_restore(app_data: &Path, db_path: &Path, assets_path: &Path) -> Result<bool, String> {
+    let journal_path = app_data.join("restore-journal.json");
+    if !journal_path.exists() { return Ok(false); }
+    let bytes = std::fs::read(&journal_path).map_err(|error| error.to_string())?;
+    let journal: RestoreJournal = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("恢复日志损坏，已停止自动切换数据：{error}"))?;
+    if journal.state == "applied" {
+        let _ = std::fs::remove_dir_all(app_data.join("restore-pending"));
+        std::fs::remove_file(&journal_path).map_err(|error| error.to_string())?;
+        return Ok(true);
+    }
+    let previous_name = Path::new(&journal.previous_dir);
+    if previous_name.components().count() != 1
+        || !matches!(previous_name.components().next(), Some(Component::Normal(_)))
+    {
+        return Err("恢复日志包含不安全的旧数据目录名称".to_string());
+    }
+    let previous = app_data.join(previous_name);
+    let mut failures = Vec::new();
+
+    if journal.old_db {
+        let saved = previous.join("workbench.db");
+        if saved.exists() {
+            if db_path.exists() {
+                if let Err(error) = std::fs::remove_file(db_path) {
+                    failures.push(format!("移除中断恢复中的数据库失败：{error}"));
+                }
+            }
+            if !db_path.exists() {
+                if let Err(error) = std::fs::rename(&saved, db_path) {
+                    failures.push(format!("恢复中断前的数据库失败：{error}"));
+                }
+            }
+        }
+    } else if db_path.exists() {
+        if let Err(error) = std::fs::remove_file(db_path) {
+            failures.push(format!("清理中断恢复产生的数据库失败：{error}"));
+        }
+    }
+
+    if journal.old_assets {
+        let saved = previous.join("assets");
+        if saved.exists() {
+            if assets_path.exists() {
+                if let Err(error) = std::fs::remove_dir_all(assets_path) {
+                    failures.push(format!("移除中断恢复中的资产目录失败：{error}"));
+                }
+            }
+            if !assets_path.exists() {
+                if let Err(error) = std::fs::rename(&saved, assets_path) {
+                    failures.push(format!("恢复中断前的资产目录失败：{error}"));
+                }
+            }
+        }
+    } else if assets_path.exists() {
+        if let Err(error) = std::fs::remove_dir_all(assets_path) {
+            failures.push(format!("清理中断恢复产生的资产目录失败：{error}"));
+        }
+    }
+
+    if !failures.is_empty() {
+        return Err(failures.join("；"));
+    }
+    std::fs::remove_file(&journal_path).map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
 fn apply_pending_workspace_restore(app: &AppHandle) -> Result<(), String> {
     let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let db_path = database_path(app)?;
+    let assets_path = app_data.join("assets");
+    let recovered = recover_interrupted_workspace_restore(&app_data, &db_path, &assets_path)?;
+    if recovered {
+        // An interrupted "applying" operation was rolled back; keep pending for a clean retry.
+        // An "applied" operation was finalized and its pending directory was discarded.
+        if !app_data.join("restore-pending").exists() { return Ok(()); }
+    }
+
     let pending = app_data.join("restore-pending");
     if !pending.exists() { return Ok(()); }
 
-    let db_path = database_path(app)?;
-    let assets_path = app_data.join("assets");
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?.as_nanos();
-    let previous = app_data.join(format!("restore-previous-{nonce}"));
+    let previous_name = format!("restore-previous-{nonce}");
+    let previous = app_data.join(&previous_name);
     std::fs::create_dir(&previous).map_err(|error| error.to_string())?;
 
-    let old_db = db_path.exists();
-    let old_assets = assets_path.exists();
-    if old_db {
+    let journal = RestoreJournal {
+        previous_dir: previous_name,
+        old_db: db_path.exists(),
+        old_assets: assets_path.exists(),
+        state: "applying".to_string(),
+    };
+    write_restore_journal(&app_data, &journal)?;
+
+    if journal.old_db {
         if let Err(error) = std::fs::rename(&db_path, previous.join("workbench.db")) {
-            let _ = std::fs::remove_dir(&previous);
+            let _ = std::fs::remove_file(app_data.join("restore-journal.json"));
             return Err(format!("暂存旧数据库失败，未应用备份：{error}"));
         }
     }
-    if old_assets {
+    if journal.old_assets {
         if let Err(error) = std::fs::rename(&assets_path, previous.join("assets")) {
-            let rollback = rollback_workspace_restore(&previous, &db_path, &assets_path, old_db, false, false);
+            let rollback = recover_interrupted_workspace_restore(&app_data, &db_path, &assets_path);
             return Err(match rollback {
-                Ok(()) => format!("暂存旧资产目录失败，旧数据库已恢复：{error}"),
-                Err(rollback_error) => format!("暂存旧资产目录失败：{error}；回滚异常：{rollback_error}"),
+                Ok(_) => format!("暂存旧资产目录失败，旧数据已恢复：{error}"),
+                Err(rollback_error) => format!("暂存旧资产目录失败：{error}；恢复异常：{rollback_error}"),
             });
         }
     }
 
-    let new_db = pending.join("workbench.db");
-    let new_assets = pending.join("assets");
-    if let Err(error) = std::fs::rename(&new_db, &db_path) {
-        let rollback = rollback_workspace_restore(&previous, &db_path, &assets_path, old_db, old_assets, false);
+    if let Err(error) = std::fs::rename(pending.join("workbench.db"), &db_path) {
+        let rollback = recover_interrupted_workspace_restore(&app_data, &db_path, &assets_path);
         return Err(match rollback {
-            Ok(()) => format!("应用备份数据库失败，旧数据已恢复：{error}"),
-            Err(rollback_error) => format!("应用备份数据库失败：{error}；回滚异常：{rollback_error}"),
+            Ok(_) => format!("应用备份数据库失败，旧数据已恢复：{error}"),
+            Err(rollback_error) => format!("应用备份数据库失败：{error}；恢复异常：{rollback_error}"),
         });
     }
-    if let Err(error) = std::fs::rename(&new_assets, &assets_path) {
-        let rollback = rollback_workspace_restore(&previous, &db_path, &assets_path, old_db, old_assets, true);
+    if let Err(error) = std::fs::rename(pending.join("assets"), &assets_path) {
+        let rollback = recover_interrupted_workspace_restore(&app_data, &db_path, &assets_path);
         return Err(match rollback {
-            Ok(()) => format!("应用备份文件资产失败，旧数据已恢复：{error}"),
-            Err(rollback_error) => format!("应用备份文件资产失败：{error}；回滚异常：{rollback_error}"),
+            Ok(_) => format!("应用备份文件资产失败，旧数据已恢复：{error}"),
+            Err(rollback_error) => format!("应用备份文件资产失败：{error}；恢复异常：{rollback_error}"),
         });
     }
 
-    // Once both live paths are switched, pending cleanup is housekeeping only.
-    // A cleanup failure must not make the next launch re-apply a partially consumed backup.
+    let mut applied = journal;
+    applied.state = "applied".to_string();
+    write_restore_journal(&app_data, &applied)?;
     let _ = std::fs::remove_dir_all(&pending);
+    std::fs::remove_file(app_data.join("restore-journal.json")).map_err(|error| error.to_string())?;
     Ok(())
 }
 
