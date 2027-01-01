@@ -115,20 +115,37 @@ fn safe_asset_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
 
 #[tauri::command]
 fn write_asset(app: AppHandle, input: AssetWriteInput) -> Result<(String, u64, String), String> {
-    let root = app.path().app_data_dir().map_err(|error| error.to_string())?
-        .join("assets").join(&input.requirement_id).join(&input.version_id);
+    for segment in [&input.requirement_id, &input.version_id] {
+        let mut components = Path::new(segment).components();
+        if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
+            return Err("资产归属标识不合法".to_string());
+        }
+    }
+    let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let root = app_data.join("assets").join(&input.requirement_id).join(&input.version_id);
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     let destination = safe_asset_path(&root, &input.relative_path)?;
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let temporary = destination.with_extension(format!("{}.tmp", destination.extension().and_then(|x| x.to_str()).unwrap_or("asset")));
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
+    let temporary = destination.with_file_name(format!(".asset-{nonce}.tmp"));
     std::fs::write(&temporary, &input.contents).map_err(|error| error.to_string())?;
     std::fs::rename(&temporary, &destination).map_err(|error| error.to_string())?;
     let digest = format!("{:x}", Sha256::digest(&input.contents));
-    let stored_path = destination.strip_prefix(app.path().app_data_dir().map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())?
+    let stored_path = destination.strip_prefix(&app_data).map_err(|error| error.to_string())?
         .to_string_lossy().replace('\\', "/");
+    let connection = Connection::open(database_path(&app)).map_err(|error| error.to_string())?;
+    connection.execute(
+        "INSERT INTO asset_files (relative_path, requirement_id, version_id, size_bytes, sha256, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))
+         ON CONFLICT(relative_path) DO UPDATE SET
+           size_bytes = excluded.size_bytes, sha256 = excluded.sha256, created_at = excluded.created_at",
+        params![stored_path, input.requirement_id, input.version_id, input.contents.len() as u64, digest],
+    ).map_err(|error| error.to_string())?;
     Ok((stored_path, input.contents.len() as u64, digest))
 }
 
