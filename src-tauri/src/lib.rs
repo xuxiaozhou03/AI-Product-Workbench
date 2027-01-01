@@ -169,7 +169,8 @@ fn append_artifact_version(app: AppHandle, input: AppendArtifactVersionInput) ->
         },
         _ => return Err("不支持的产物类型".to_string()),
     }
-    tx.commit().map_err(|e|e.to_string())
+    tx.commit().map_err(|e|e.to_string())?;
+    Ok(version_number)
 }
 
 fn safe_asset_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
