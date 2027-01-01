@@ -22,20 +22,24 @@ const navItems = [
 const GridIcon = Layers3;
 
 type CustomerStatus = "潜在客户" | "跟进中" | "已成交" | "已流失";
-type Customer = { id: string; name: string; company: string; phone: string; owner: string; status: CustomerStatus; amount: number; updated: string };
+type Customer = { id: string; name: string; company: string; phone: string; owner: string; status: CustomerStatus; amount: number; updated: string; region: string };
+type PrototypeSnapshot = { version:string; note:string; time:string; data:Customer[]; regionFilterEnabled:boolean };
+type PrototypePatch = { operation:"enable_region_filter"; target:"CustomerList.filters"; summary:string; before:string; after:string; validation:string };
 const initialCustomers: Customer[] = [
-  { id:"CUS-1008", name:"林晓", company:"星河科技", phone:"138 0000 1008", owner:"陈经理", status:"跟进中", amount:128000, updated:"今天 10:24" },
-  { id:"CUS-1007", name:"周宁", company:"远山设计", phone:"139 0000 1007", owner:"王经理", status:"潜在客户", amount:56000, updated:"今天 09:12" },
-  { id:"CUS-1006", name:"许清", company:"知行教育", phone:"136 0000 1006", owner:"陈经理", status:"已成交", amount:216000, updated:"昨天 16:40" },
-  { id:"CUS-1005", name:"顾言", company:"木棉文化", phone:"137 0000 1005", owner:"李经理", status:"跟进中", amount:88000, updated:"昨天 14:18" },
-  { id:"CUS-1004", name:"沈禾", company:"北辰医疗", phone:"135 0000 1004", owner:"王经理", status:"已流失", amount:32000, updated:"12 月 30 日" },
-  { id:"CUS-1003", name:"唐可", company:"青禾零售", phone:"138 0000 1003", owner:"李经理", status:"潜在客户", amount:74000, updated:"12 月 29 日" }
+  { id:"CUS-1008", name:"林晓", company:"星河科技", phone:"138 0000 1008", owner:"陈经理", status:"跟进中", amount:128000, updated:"今天 10:24", region:"上海" },
+  { id:"CUS-1007", name:"周宁", company:"远山设计", phone:"139 0000 1007", owner:"王经理", status:"潜在客户", amount:56000, updated:"今天 09:12", region:"北京" },
+  { id:"CUS-1006", name:"许清", company:"知行教育", phone:"136 0000 1006", owner:"陈经理", status:"已成交", amount:216000, updated:"昨天 16:40", region:"杭州" },
+  { id:"CUS-1005", name:"顾言", company:"木棉文化", phone:"137 0000 1005", owner:"李经理", status:"跟进中", amount:88000, updated:"昨天 14:18", region:"深圳" },
+  { id:"CUS-1004", name:"沈禾", company:"北辰医疗", phone:"135 0000 1004", owner:"王经理", status:"已流失", amount:32000, updated:"12 月 30 日", region:"北京" },
+  { id:"CUS-1003", name:"唐可", company:"青禾零售", phone:"138 0000 1003", owner:"李经理", status:"潜在客户", amount:74000, updated:"12 月 29 日", region:"上海" }
 ];
 function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => void }) {
   const [customers, setCustomers] = useState(initialCustomers);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState("全部状态");
   const [owner, setOwner] = useState("全部负责人");
+  const [region, setRegion] = useState("全部地区");
+  const [regionFilterEnabled, setRegionFilterEnabled] = useState(false);
   const [page, setPage] = useState<"list" | "detail" | "form">("list");
   const [selected, setSelected] = useState<Customer>(initialCustomers[0]);
   const [expanded, setExpanded] = useState(false);
@@ -43,20 +47,21 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
   const [editing, setEditing] = useState(false);
   const [prototypePanel, setPrototypePanel] = useState<"preview" | "versions" | "checks" | "proposal">("preview");
   const [changeRequest, setChangeRequest] = useState("");
-  const [proposal, setProposal] = useState<{goal:string;scope:string;pages:string[];requirements:string[];risk:string;changes:string[];status:"待确认"|"已应用"}|null>(null);
+  const [proposal, setProposal] = useState<{goal:string;scope:string;pages:string[];requirements:string[];risk:string;changes:string[];patch:PrototypePatch|null;status:"待确认"|"已应用"}|null>(null);
   const [appliedChange, setAppliedChange] = useState("");
   const [prototypeVersion, setPrototypeVersion] = useState(4);
-  const [snapshots, setSnapshots] = useState([{version:"v0.4",note:"客户列表筛选与客户信息维护",time:"当前版本",data:initialCustomers}]);
+  const [snapshots, setSnapshots] = useState<PrototypeSnapshot[]>([{version:"v0.4",note:"客户列表筛选与客户信息维护",time:"当前版本",data:initialCustomers,regionFilterEnabled:false}]);
   const [checks, setChecks] = useState(["页面可正常打开","关键词搜索可用","状态与负责人可组合筛选","详情页可返回列表"]);
   const [checkedItems, setCheckedItems] = useState<string[]>(["页面可正常打开","关键词搜索可用"]);
-  const saveSnapshot = () => { const next=prototypeVersion+1; setPrototypeVersion(next); setSnapshots([{version:"v0."+next,note:"保存当前原型快照",time:"刚刚",data:customers},...snapshots]); setPrototypePanel("versions"); };
-  const restoreSnapshot = (snapshot: {version:string;note:string;time:string;data:Customer[]}) => { setCustomers(snapshot.data); setPrototypePanel("preview"); setPage("list"); };
+  const saveSnapshot = () => { const next=prototypeVersion+1; setPrototypeVersion(next); setSnapshots([{version:"v0."+next,note:"保存当前原型快照",time:"刚刚",data:customers,regionFilterEnabled},...snapshots]); setPrototypePanel("versions"); };
+  const restoreSnapshot = (snapshot: PrototypeSnapshot) => { setCustomers(snapshot.data); setRegionFilterEnabled(snapshot.regionFilterEnabled); setRegion("全部地区"); setPrototypePanel("preview"); setPage("list"); };
   const filtered = useMemo(() => customers.filter(c =>
     (c.name + c.company + c.phone).toLowerCase().includes(keyword.toLowerCase()) &&
     (status === "全部状态" || c.status === status) &&
-    (owner === "全部负责人" || c.owner === owner)
-  ), [customers, keyword, status, owner]);
-  const reset = () => { setKeyword(""); setStatus("全部状态"); setOwner("全部负责人"); };
+    (owner === "全部负责人" || c.owner === owner) &&
+    (!regionFilterEnabled || region === "全部地区" || c.region === region)
+  ), [customers, keyword, status, owner, region, regionFilterEnabled]);
+  const reset = () => { setKeyword(""); setStatus("全部状态"); setOwner("全部负责人"); setRegion("全部地区"); };
   const openCreate = () => { setSelected(initialCustomers[0]); setForm({name:"",company:"",phone:"",owner:"陈经理",status:"潜在客户",amount:""}); setEditing(false); setPage("form"); };
   const openEdit = () => { setForm({name:selected.name,company:selected.company,phone:selected.phone,owner:selected.owner,status:selected.status,amount:String(selected.amount)}); setEditing(true); setPage("form"); };
   const saveCustomer = () => {
@@ -79,18 +84,23 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
     const pages = broad ? ["客户列表","客户详情","新建 / 编辑客户"] : detail ? ["客户详情","新建 / 编辑客户"] : ["客户列表"];
     const requirements = /筛选|搜索|地区|负责人|状态/.test(goal) ? ["FR-001 关键词搜索","FR-002 状态筛选","FR-003 组合筛选"] : ["REQ-024 客户列表与筛选"];
     const risk = broad ? "影响范围较大，可能改变多个页面或既有流程；应用前需要产品经理重点核对。" : detail ? "可能影响详情与表单之间的数据一致性，需回归编辑和返回路径。" : "预计为局部调整；仍需检查现有列表筛选和需求映射是否受影响。";
-    setProposal({goal,scope,pages,requirements,risk,changes:[`目标：${goal}`,`影响范围：${pages.join("、")}`,`保留现有客户数据、导航结构及未涉及交互`],status:"待确认"});
+    const patch:PrototypePatch|null = /地区/.test(goal) ? {operation:"enable_region_filter",target:"CustomerList.filters",summary:"在客户列表筛选栏增加地区下拉框，并纳入现有组合筛选逻辑。",before:"仅支持关键词、客户状态、负责人筛选。",after:"新增地区筛选（上海、北京、杭州、深圳），与现有条件按 AND 关系组合。",validation:"切换地区后列表结果同步变化；与状态、负责人、关键词组合筛选；重置恢复全部地区。"} : null;
+    setProposal({goal,scope,pages,requirements,risk,changes:[`目标：${goal}`,`影响范围：${pages.join("、")}`,`保留现有客户数据、导航结构及未涉及交互`],patch,status:"待确认"});
   };
   const applyProposal = () => {
-    if (!proposal || proposal.status !== "待确认") return;
+    if (!proposal || proposal.status !== "待确认" || !proposal.patch) return;
     const next = prototypeVersion + 1;
-    setSnapshots([{version:"v0."+prototypeVersion+"-修改前",note:"应用修改前自动保存",time:"刚刚",data:customers},...snapshots]);
+    setSnapshots([{version:"v0."+prototypeVersion+"-修改前",note:"应用修改前自动保存",time:"刚刚",data:customers,regionFilterEnabled},...snapshots]);
+    if (proposal.patch.operation === "enable_region_filter") {
+      setRegionFilterEnabled(true);
+      setChecks(current => current.includes("地区筛选可用") ? current : [...current,"地区筛选可用"]);
+    }
     setPrototypeVersion(next);
     setAppliedChange(proposal.goal);
     setProposal({...proposal,status:"已应用"});
     setPrototypePanel("preview");
     setPage("list");
-    setKeyword(""); setStatus("全部状态"); setOwner("全部负责人");
+    setKeyword(""); setStatus("全部状态"); setOwner("全部负责人"); setRegion("全部地区");
     setCheckedItems([]);
   };
   const money = (n:number) => "¥" + n.toLocaleString("zh-CN");
@@ -101,7 +111,7 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
     </div>
     {prototypePanel==="versions" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型版本记录</strong><small>保存快照用于回溯，恢复版本不会覆盖历史记录。</small></div><button onClick={()=>setPrototypePanel("preview")}>返回预览</button></div>{snapshots.map(snapshot=><div className="prototype-version-row" key={snapshot.version}><div><b>{snapshot.version}</b><strong>{snapshot.note}</strong><small>{snapshot.time} · {snapshot.data.length} 条 Mock 客户记录</small></div><button onClick={()=>restoreSnapshot(snapshot)}>恢复此版本</button></div>)}</div>}
     {prototypePanel==="checks" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型交付检查</strong><small>逐项验证页面、交互与需求映射，检查状态仅记录在当前演示会话。</small></div><span>{checkedItems.length}/{checks.length} 已检查</span></div>{checks.map(item=><label className="prototype-check-row" key={item}><input type="checkbox" checked={checkedItems.includes(item)} onChange={e=>setCheckedItems(e.target.checked?[...checkedItems,item]:checkedItems.filter(x=>x!==item))}/><span>{item}</span></label>)}<button className="prototype-agent-check" onClick={()=>onAskAgent("请原型专家 Agent 按当前交付检查清单逐项检查页面、交互、异常状态和 PRD 映射，并列出未通过项。")}>让原型专家执行检查</button></div>}
-    {prototypePanel==="proposal" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型修改提案</strong><small>描述你希望 Agent 修改什么；先分析影响，再由你决定是否应用。</small></div><button onClick={()=>setPrototypePanel("preview")}>返回预览</button></div><textarea className="prototype-change-input" value={changeRequest} onChange={e=>setChangeRequest(e.target.value)} placeholder="例如：客户列表增加地区筛选，并支持与状态、负责人组合使用。"/><div className="prototype-proposal-actions"><button className="prototype-agent-check" disabled={!changeRequest.trim()} onClick={analyzeChange}>分析修改影响</button></div>{proposal && <div className="prototype-proposal-result"><div className="prototype-proposal-title"><b>影响分析结果</b><span>{proposal.status}</span></div><div className="prototype-proposal-grid"><div><small>修改目标</small><strong>{proposal.goal}</strong></div><div><small>影响级别</small><strong>{proposal.scope}</strong></div><div><small>影响页面</small><strong>{proposal.pages.join("、")}</strong></div><div><small>关联需求</small><strong>{proposal.requirements.join("、")}</strong></div></div><div className="prototype-proposal-risk"><b>风险提示</b><p>{proposal.risk}</p></div><div className="prototype-proposal-risk"><b>拟变更内容</b>{proposal.changes.map(item=><p key={item}>· {item}</p>)}</div>{proposal.status==="待确认" ? <div className="prototype-proposal-actions"><button onClick={()=>{setProposal(null);setChangeRequest("");}}>暂不应用</button><button className="prototype-agent-check" onClick={applyProposal}>确认并应用</button></div> : <p className="prototype-proposal-applied">已应用并创建新版本。请继续检查受影响页面与交互。</p>}</div>}</div>}
+    {prototypePanel==="proposal" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型修改提案</strong><small>描述你希望 Agent 修改什么；先分析影响，再由你决定是否应用。</small></div><button onClick={()=>setPrototypePanel("preview")}>返回预览</button></div><textarea className="prototype-change-input" value={changeRequest} onChange={e=>setChangeRequest(e.target.value)} placeholder="例如：客户列表增加地区筛选，并支持与状态、负责人组合使用。"/><div className="prototype-proposal-actions"><button className="prototype-agent-check" disabled={!changeRequest.trim()} onClick={analyzeChange}>分析修改影响</button></div>{proposal && <div className="prototype-proposal-result"><div className="prototype-proposal-title"><b>影响分析结果</b><span>{proposal.status}</span></div><div className="prototype-proposal-grid"><div><small>修改目标</small><strong>{proposal.goal}</strong></div><div><small>影响级别</small><strong>{proposal.scope}</strong></div><div><small>影响页面</small><strong>{proposal.pages.join("、")}</strong></div><div><small>关联需求</small><strong>{proposal.requirements.join("、")}</strong></div></div><div className="prototype-proposal-risk"><b>风险提示</b><p>{proposal.risk}</p></div><div className="prototype-proposal-risk"><b>拟变更内容</b>{proposal.changes.map(item=><p key={item}>· {item}</p>)}</div>{proposal.patch ? <div className="prototype-patch-card"><div><b>可应用补丁</b><span>{proposal.patch.operation}</span></div><small>目标：{proposal.patch.target}</small><p>{proposal.patch.summary}</p><div className="prototype-patch-diff"><section><small>修改前</small><p>{proposal.patch.before}</p></section><section><small>修改后</small><p>{proposal.patch.after}</p></section></div><small>验收：{proposal.patch.validation}</small></div> : <div className="prototype-patch-unsupported">当前提案没有匹配到可安全应用的补丁类型。可以保留提案，但暂不能自动修改原型；不会执行任意代码。</div>}{proposal.status==="待确认" ? <div className="prototype-proposal-actions"><button onClick={()=>{setProposal(null);setChangeRequest("");}}>暂不应用</button><button className="prototype-agent-check" disabled={!proposal.patch} onClick={applyProposal}>确认并应用补丁</button></div> : <p className="prototype-proposal-applied">补丁已应用并创建新版本。请继续检查受影响页面与交互。</p>}</div>}</div>}
     <div className="prototype-frame">
       <div className="prototype-frame-bar"><div><i/><i/><i/></div><span>crm-demo.local / {page==="list"?"customers":page==="detail"?"customers/CUS-1008":"customers/edit"}</span><b>交互原型</b></div>
       <div className="crm-demo">
@@ -110,7 +120,7 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
           {page==="list" ? <>
             <div className="crm-demo-heading"><div><h3>客户列表</h3><p>管理和维护您的客户信息</p></div><button className="crm-primary" onClick={openCreate}><Plus size={13}/> 新建客户</button></div>
             <div className="crm-kpis"><div><small>客户总数</small><b>{customers.length}</b><span>全部客户</span></div><div><small>跟进中</small><b>{customers.filter(c=>c.status==="跟进中").length}</b><span>持续跟进</span></div><div><small>已成交</small><b>{customers.filter(c=>c.status==="已成交").length}</b><span>成功转化</span></div></div>
-            <div className="crm-filter-panel"><div className="crm-filter-row"><label><Search size={13}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="搜索客户名称、公司或手机号"/></label><select value={status} onChange={e=>setStatus(e.target.value)}><option>全部状态</option><option>潜在客户</option><option>跟进中</option><option>已成交</option><option>已流失</option></select><select value={owner} onChange={e=>setOwner(e.target.value)}><option>全部负责人</option><option>陈经理</option><option>王经理</option><option>李经理</option></select><button onClick={reset}>重置</button></div><small>共找到 <b>{filtered.length}</b> 位客户</small></div>
+            <div className="crm-filter-panel"><div className="crm-filter-row"><label><Search size={13}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="搜索客户名称、公司或手机号"/></label><select value={status} onChange={e=>setStatus(e.target.value)}><option>全部状态</option><option>潜在客户</option><option>跟进中</option><option>已成交</option><option>已流失</option></select><select value={owner} onChange={e=>setOwner(e.target.value)}><option>全部负责人</option><option>陈经理</option><option>王经理</option><option>李经理</option></select>{regionFilterEnabled&&<select value={region} onChange={e=>setRegion(e.target.value)}><option>全部地区</option><option>上海</option><option>北京</option><option>杭州</option><option>深圳</option></select>}<button onClick={reset}>重置</button></div><small>共找到 <b>{filtered.length}</b> 位客户</small></div>
             <div className="crm-table-wrap"><table className="crm-table"><thead><tr><th>客户信息</th><th>联系电话</th><th>负责人</th><th>客户状态</th><th>意向金额</th><th>最近更新</th></tr></thead><tbody>{filtered.map(c=><tr key={c.id} onClick={()=>{setSelected(c);setPage("detail");}}><td><b>{c.name}</b><small>{c.company}</small></td><td>{c.phone}</td><td>{c.owner}</td><td><span className={`crm-status status-${c.status}`}>{c.status}</span></td><td>{money(c.amount)}</td><td>{c.updated}</td></tr>)}</tbody></table>{filtered.length===0&&<div className="crm-empty"><Search size={20}/><b>没有找到匹配的客户</b><span>调整筛选条件，或重置后重试</span><button onClick={reset}>清空筛选条件</button></div>}</div>
             <div className="crm-table-footer">显示 {filtered.length} 条记录 <span>数据为本地 Mock 演示</span></div>
           </> : page==="detail" ? <>
