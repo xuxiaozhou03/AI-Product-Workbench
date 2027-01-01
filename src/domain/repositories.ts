@@ -57,6 +57,7 @@ export interface PRDRepository {
 }
 
 export interface PrototypeRepository {
+  ensureForRequirement(requirementId: string, prototypeId: string, now: string): Promise<Prototype>;
   getByRequirement(requirementId: string): Promise<Prototype | null>;
   listVersions(prototypeId: string): Promise<PrototypeVersion[]>;
   getVersion(versionId: string): Promise<PrototypeVersion | null>;
@@ -72,6 +73,7 @@ export interface PrototypeRepository {
 }
 
 export interface DesignSystemRepository {
+  ensureForProject(projectId: string, designSystemId: string, now: string): Promise<DesignSystem>;
   getByProject(projectId: string): Promise<DesignSystem | null>;
   listVersions(designSystemId: string): Promise<DesignSystemVersion[]>;
   appendVersion(
@@ -81,6 +83,7 @@ export interface DesignSystemRepository {
 }
 
 export interface TechConfigRepository {
+  ensureForProject(projectId: string, techConfigId: string, now: string): Promise<TechConfig>;
   getByProject(projectId: string): Promise<TechConfig | null>;
   listVersions(techConfigId: string): Promise<TechConfigVersion[]>;
   appendVersion(
