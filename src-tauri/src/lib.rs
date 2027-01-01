@@ -378,7 +378,7 @@ fn stage_workspace_restore(app: AppHandle, backup: WorkspaceBackup) -> Result<St
         let relative = Path::new(&asset.relative_path);
         if asset.relative_path.is_empty()
             || asset.relative_path.contains('\0')
-            || asset.relative_path.contains('\0')
+            || asset.relative_path.contains('\\')
             || relative.components().any(|component| !matches!(component, Component::Normal(_)))
             || !seen.insert(asset.relative_path.clone())
         {
