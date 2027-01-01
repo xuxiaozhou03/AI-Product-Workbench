@@ -572,6 +572,26 @@ mod tests {
         assert!(validate_backup_asset_path("").is_err());
     }
     #[test]
+    fn restore_rollback_puts_previous_database_and_assets_back() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("workbench-restore-test-{}-{nonce}", std::process::id()));
+        let previous = root.join("previous");
+        let db_path = root.join("workbench.db");
+        let assets_path = root.join("assets");
+        std::fs::create_dir_all(previous.join("assets")).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(previous.join("workbench.db"), b"old-db").unwrap();
+        std::fs::write(previous.join("assets").join("asset.json"), b"old-asset").unwrap();
+        std::fs::write(&db_path, b"new-db").unwrap();
+
+        rollback_workspace_restore(&previous, &db_path, &assets_path, true, true, true).unwrap();
+
+        assert_eq!(std::fs::read(&db_path).unwrap(), b"old-db");
+        assert_eq!(std::fs::read(assets_path.join("asset.json")).unwrap(), b"old-asset");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn version_numbers_are_allocated_sequentially_inside_transaction() {
         let mut connection = Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE versions(parent_id TEXT, version_number INTEGER NOT NULL UNIQUE);").unwrap();
