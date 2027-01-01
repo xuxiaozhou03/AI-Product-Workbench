@@ -263,6 +263,11 @@ pub fn run() {
         description: "create_asset_file_index",
         sql: include_str!("../migrations/002_asset_files.sql"),
         kind: MigrationKind::Up,
+    }, Migration {
+        version: 3,
+        description: "add_requirement_unit_traceability",
+        sql: include_str!("../migrations/003_requirement_unit_traceability.sql"),
+        kind: MigrationKind::Up,
     }];
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
