@@ -18,9 +18,18 @@
 - [高保真原型质量标准](docs/prototype-quality.md)
 - [决策记录](docs/decisions/decision-log.md)
 - [第一阶段实现路线图](docs/implementation-roadmap.md)
-- [本地数据模型与持久化方案（草案）](docs/data-model-and-persistence.md)
+- [本地数据模型与持久化方案](docs/data-model-and-persistence.md)
 - [领域模型类型定义](src/domain/model.ts)
+- [结构化 PRD 模型与 Markdown 渲染器](src/domain/prd-document.ts)
 - [持久化 Repository 接口](src/domain/repositories.ts)
+- [SQLite 初始化入口](src/infrastructure/persistence/sqlite.ts)
+- [SQLite 初始迁移](src-tauri/migrations/001_initial.sql)
+
+## 已确认的技术决策
+
+- 本地持久化采用 **SQLite + 文件资产目录**。SQLite 保存业务实体、关系、版本索引和 Agent 运行记录；原型文件等大型资产存放在应用数据目录。
+- PRD 采用 **结构化 JSON 为唯一事实源，Markdown 为阅读呈现**。所有 Agent 修改、版本比较和校验以结构化 JSON 为准；Markdown 由结构化文档确定性生成，不反向解析写入。
+- SQLite 通过 Tauri 2 SQL 插件访问，数据库文件为应用本地 `workbench.db`，数据库迁移由 Rust 侧注册。
 
 ## 第一期边界
 
@@ -60,4 +69,4 @@ npm run tauri dev
 npm run build
 ```
 
-当前界面为可交互的产品概念原型，需求列表、新建需求、页面切换和对话输入使用本地演示状态；真实 Agent、持久化存储、文件导入和原型运行沙箱尚未接入。
+SQLite 已接入桌面端初始化和首版 schema migration；业务 Repository、文件资产读写、现有界面数据迁移和重启恢复测试仍在实施中。
