@@ -23,7 +23,9 @@
 - [结构化 PRD 模型与 Markdown 渲染器](src/domain/prd-document.ts)
 - [持久化 Repository 接口](src/domain/repositories.ts)
 - [SQLite 初始化入口](src/infrastructure/persistence/sqlite.ts)
-- [SQLite 工作区 Repository 初版](src/infrastructure/persistence/workspace-repository.ts)
+- [SQLite 工作区 Repository](src/infrastructure/persistence/workspace-repository.ts)
+- [文件资产 Repository](src/infrastructure/persistence/asset-repository.ts)
+- [SQLite 资产索引迁移](src-tauri/migrations/002_asset_files.sql)
 - [SQLite 初始迁移](src-tauri/migrations/001_initial.sql)
 
 ## 已确认的技术决策
@@ -70,4 +72,4 @@ npm run tauri dev
 npm run build
 ```
 
-SQLite 已接入桌面端初始化和首版 schema migration；业务 Repository、文件资产读写、现有界面数据迁移和重启恢复测试仍在实施中。
+SQLite 已接入桌面端初始化和 v1/v2 schema migrations；项目/需求基础工作流已接入本地数据库，文件资产读写和 SHA-256 校验已实现。PRD 编辑器、需求单元、设计规范、对话、原型版本、备份恢复和重启验收仍在实施中。
