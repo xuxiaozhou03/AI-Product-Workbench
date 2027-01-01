@@ -141,7 +141,7 @@ fn write_asset(app: AppHandle, input: AssetWriteInput) -> Result<(String, u64, S
     let digest = format!("{:x}", Sha256::digest(&input.contents));
     let stored_path = destination.strip_prefix(&app_data).map_err(|error| error.to_string())?
         .to_string_lossy().replace('\\', "/");
-    let connection = Connection::open(database_path(&app)).map_err(|error| error.to_string())?;
+    let connection = Connection::open(database_path(&app)?).map_err(|error| error.to_string())?;
     if let Err(error) = connection.execute(
         "INSERT INTO asset_files (relative_path, requirement_id, version_id, size_bytes, sha256, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))",
@@ -160,7 +160,7 @@ fn read_asset(app: AppHandle, relative_path: String) -> Result<Vec<u8>, String> 
     }
     let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
     let path = safe_asset_path(&app_data, &relative_path)?;
-    let connection = Connection::open(database_path(&app)).map_err(|error| error.to_string())?;
+    let connection = Connection::open(database_path(&app)?).map_err(|error| error.to_string())?;
     let expected_hash: String = connection.query_row(
         "SELECT sha256 FROM asset_files WHERE relative_path = ?1",
         params![relative_path],
