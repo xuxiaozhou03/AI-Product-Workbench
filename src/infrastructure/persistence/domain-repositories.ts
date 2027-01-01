@@ -197,7 +197,7 @@ export class SQLitePrototypeRepository implements PrototypeRepository {
   async appendVersion(id:string,v:PrototypeVersion):Promise<void> {
     if(v.prototypeId!==id) throw new Error("原型版本归属与保存目标不一致");
     await getDatabase();
-    await invoke("append_artifact_version",{input:{kind:"prototype",parentId:id,scopeId:"",version:v}});
+    await invoke("append_artifact_version",{input:{kind:"prototype",parentId:id,version:v}});
   }
 }
 
@@ -220,7 +220,7 @@ export class SQLiteDesignSystemRepository implements DesignSystemRepository {
   async appendVersion(id:string,v:DesignSystemVersion):Promise<void> {
     if(v.designSystemId!==id) throw new Error("设计规范版本归属与保存目标不一致");
     await getDatabase();
-    await invoke("append_artifact_version",{input:{kind:"designSystem",parentId:id,scopeId:"",version:v}});
+    await invoke("append_artifact_version",{input:{kind:"designSystem",parentId:id,version:v}});
   }
 }
 
@@ -243,7 +243,7 @@ export class SQLiteTechConfigRepository implements TechConfigRepository {
   async appendVersion(id:string,v:TechConfigVersion):Promise<void> {
     if(v.techConfigId!==id) throw new Error("技术配置版本归属与保存目标不一致");
     await getDatabase();
-    await invoke("append_artifact_version",{input:{kind:"techConfig",parentId:id,scopeId:"",version:v}});
+    await invoke("append_artifact_version",{input:{kind:"techConfig",parentId:id,version:v}});
   }
 }
 
