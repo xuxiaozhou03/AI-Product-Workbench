@@ -8,7 +8,7 @@
 
 仓库已有主要工作区界面和本地交互演示，包括项目概览、需求管理、设计规范、PRD 工作区、需求单元、原型预览、Mock 数据、修改提案和版本快照。
 
-当前 UI 仍以 React 组件内状态和演示数据为主。已落地 SQLite 数据库插件、首版关系 schema、项目/需求基础 Repository、结构化 PRD 类型与 Markdown 渲染器，以及原子追加 PRD 版本的 Rust 命令。文件资产读写、UI 数据迁移、重启恢复测试、真实 Agent、原型沙箱和自动化质量检查尚未接入。界面上的“Agent 分析”目前不能视为真实模型执行。
+当前 UI 仍有部分演示状态。已落地 SQLite v1/v2 migrations、项目/需求 Repository、PRD 版本原子追加与读取、文件资产读写和 SHA-256 校验；项目初始化、需求列表加载和新建需求已接入 SQLite。PRD 编辑器、需求单元、设计规范、对话和原型版本仍待迁移。重启恢复测试、真实 Agent、原型沙箱和自动化质量检查尚未接入。界面上的“Agent 分析”目前不能视为真实模型执行。
 
 ## 迭代顺序
 
@@ -29,7 +29,7 @@
 
 ### I-1：本地数据持久化
 
-<状态>：进行中。已接入 Tauri SQL 插件与 SQLite v1 schema migration；已有项目/需求基础读写入口，PRD 版本追加使用 Rust 事务命令。文件资产 adapter、备份恢复、UI 状态迁移及桌面重启验收尚未完成。
+<状态>：进行中。已接入 Tauri SQL 插件与 SQLite v1/v2 migrations；项目/需求基础 Repository、PRD 版本追加/读取、文件资产 Repository 和摘要校验已实现；项目初始化、需求列表加载及新建需求已接入 SQLite。备份恢复、其他 UI 状态迁移及桌面重启验收尚未完成。
 
 目标：关闭应用或刷新页面后，项目工作成果不会无故丢失。
 
@@ -45,7 +45,7 @@
 - 已定义带 schemaVersion 的领域数据结构和 SQLite v1 schema migration。
 - 已接入 Tauri 2 SQL 插件；PRD 版本与当前指针通过 Rust + rusqlite transaction 原子提交。
 - 继续将数据读写从 React 页面状态中抽离为 repository / storage 层。
-- 实现文件资产目录、版本化迁移、备份恢复和失败保护。
+- 已实现文件资产目录、版本化迁移和 SHA-256 完整性校验；继续实现备份恢复和失败保护。
 - 将现有 Mock 数据转换为 fixture，逐步替换 React 临时状态。
 
 验收：
@@ -130,4 +130,4 @@
 
 ## 下一步建议
 
-继续完成 I-1：补齐文件资产目录 adapter 和备份 manifest，随后把项目/需求列表与 PRD 工作区从 React 演示状态迁移到 Repository，并增加桌面端重启恢复与迁移失败测试。真实 Agent 暂不提前接入。
+继续完成 I-1：将 PRD 文档与版本历史、需求单元、设计规范和对话状态迁移到 Repository；随后实现项目备份/恢复，并增加桌面端重启恢复与迁移失败测试。真实 Agent 暂不提前接入。
