@@ -5,7 +5,7 @@ import { renderPRDMarkdown } from "./domain/prd-document";
 import ReactMarkdown from "react-markdown";
 import { sqliteWorkspaceRepository } from "./infrastructure/persistence/workspace-repository";
 import {
-  Activity, ArrowRight, Bell, Bot, Check, CheckCheck, ChevronDown, ChevronRight,
+  Activity, ArrowRight, Bell, Bot, Check, ChevronDown, ChevronRight,
   Command, FileText, FolderKanban, Layers3, LayoutDashboard, MessageSquare,
   MoreHorizontal, PanelLeftClose, Plus, Search, Settings2, Sparkles,
   WandSparkles, X, Upload, Link2, Palette, MousePointer2, Smartphone,
