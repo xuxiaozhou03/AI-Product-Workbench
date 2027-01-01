@@ -1,5 +1,6 @@
+import { invoke } from "@tauri-apps/api/core";
 import type { PRDVersion, Project, Requirement } from "../../domain/model";
-import { executeInTransaction, getDatabase } from "./sqlite";
+import { getDatabase } from "./sqlite";
 
 interface ProjectRow {
   id: string;
@@ -59,16 +60,15 @@ export class SQLiteWorkspaceRepository {
   }
 
   async createProject(project: Project): Promise<void> {
-    await executeInTransaction(async (database) => {
-      await database.execute(
-        "INSERT INTO projects (id, name, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)",
-        [project.id, project.name, project.description ?? null, project.createdAt, project.updatedAt],
-      );
-      await database.execute(
-        "INSERT INTO app_metadata (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        ["current_project_id", project.id],
-      );
-    });
+    const database = await getDatabase();
+    await database.execute(
+      "INSERT INTO projects (id, name, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)",
+      [project.id, project.name, project.description ?? null, project.createdAt, project.updatedAt],
+    );
+    await database.execute(
+      "INSERT INTO app_metadata (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      ["current_project_id", project.id],
+    );
   }
 
   async listRequirements(projectId: string): Promise<Requirement[]> {
@@ -107,41 +107,21 @@ export class SQLiteWorkspaceRepository {
     prdId: string,
     version: PRDVersion,
   ): Promise<void> {
-    await executeInTransaction(async (database) => {
-      const now = version.createdAt;
-      await database.execute(
-        `INSERT INTO prds (id, requirement_id, current_version_id, created_at, updated_at)
-         VALUES ($1, $2, NULL, $3, $3)
-         ON CONFLICT(requirement_id) DO NOTHING`,
-        [prdId, requirementId, now],
-      );
-      await database.execute(
-        `INSERT INTO prd_versions
-          (id, prd_id, version_number, change_summary, status, structured_json,
-           markdown_content, created_at, created_by, restore_from_version_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          version.id,
-          prdId,
-          version.versionNumber,
-          version.changeSummary,
-          version.status,
-          JSON.stringify(version.structuredContent),
-          version.markdownContent,
-          version.createdAt,
-          version.createdBy,
-          version.restoreFromVersionId ?? null,
-        ],
-      );
-      await database.execute(
-        "UPDATE prds SET current_version_id = $1, updated_at = $2 WHERE id = $3",
-        [version.id, now, prdId],
-      );
-      await database.execute(
-        "UPDATE requirements SET current_prd_version_id = $1, updated_at = $2 WHERE id = $3",
-        [version.id, now, requirementId],
-      );
-    });
+    await invoke("append_prd_version", {
+      input: {
+        requirementId,
+        prdId,
+        versionId: version.id,
+        versionNumber: version.versionNumber,
+        changeSummary: version.changeSummary,
+        status: version.status,
+        structuredJson: JSON.stringify(version.structuredContent),
+        markdownContent: version.markdownContent,
+        createdAt: version.createdAt,
+        createdBy: version.createdBy,
+        restoreFromVersionId: version.restoreFromVersionId ?? null,
+      },
+    });;
   }
 }
 
