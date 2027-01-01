@@ -23,6 +23,9 @@ export function transitionAgentRun(
     throw new Error(`不允许 Agent 任务从 ${run.status} 转换为 ${nextStatus}`);
   }
 
+  const retryReset = nextStatus === "queued"
+    ? { startedAt: undefined, finishedAt: undefined, error: undefined }
+    : {};
   const starts = nextStatus === "running" && !run.startedAt
     ? { startedAt: now }
     : {};
@@ -38,6 +41,7 @@ export function transitionAgentRun(
   return {
     ...run,
     ...details,
+    ...retryReset,
     ...starts,
     ...finishes,
     status: nextStatus,
