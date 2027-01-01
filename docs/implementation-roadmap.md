@@ -181,3 +181,11 @@
 - 新增测试覆盖未知状态不触碰数据，以及仅存在临时日志时可回滚旧数据库。
 - 这仍不是断电级事务保证；目录项与文件内容的 fsync、不同文件系统的 rename 语义，以及 Windows/macOS 实机恢复测试仍需后续验证。
 
+## 2027-01-01 Agent 任务生命周期基础
+
+- 新增纯领域函数 `transitionAgentRun`，集中约束任务状态转换，不再由 UI 任意拼接状态对象。
+- 当前允许的转换：queued → running/cancelled；running → waiting_confirmation/succeeded/failed/cancelled；waiting_confirmation → running/succeeded/failed/cancelled；failed → queued（重试）。
+- succeeded 与 cancelled 为终态；failed 重试回 queued 时清空上次执行时间和错误，下一次进入 running 时重新记录 startedAt。
+- queued 取消入口已使用生命周期函数，保持当前“仅登记、不执行”的事实，不会伪造 running/succeeded。
+- 这只是状态机与 UI 的基础约束，尚未有后台 Worker、Provider 调用、原子 compare-and-swap 状态更新或真实模型执行；后续接入执行器时需把状态变更进一步下沉到持久化事务，并处理多实例/重复执行。
+
