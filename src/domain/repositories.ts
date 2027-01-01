@@ -53,7 +53,7 @@ export interface PRDRepository {
    * Creates an immutable version and updates the PRD current-version pointer
    * in one transaction. Must reject duplicate version numbers.
    */
-  appendVersion(prdId: string, version: PRDVersion): Promise<void>;
+  appendVersion(prdId: string, version: PRDVersion): Promise<number>;
 }
 
 export interface PrototypeRepository {
@@ -69,7 +69,7 @@ export interface PrototypeRepository {
   appendVersion(
     prototypeId: string,
     version: PrototypeVersion,
-  ): Promise<void>;
+  ): Promise<number>;
 }
 
 export interface DesignSystemRepository {
@@ -79,7 +79,7 @@ export interface DesignSystemRepository {
   appendVersion(
     designSystemId: string,
     version: DesignSystemVersion,
-  ): Promise<void>;
+  ): Promise<number>;
 }
 
 export interface TechConfigRepository {
@@ -89,7 +89,7 @@ export interface TechConfigRepository {
   appendVersion(
     techConfigId: string,
     version: TechConfigVersion,
-  ): Promise<void>;
+  ): Promise<number>;
 }
 
 export interface ConversationRepository {
