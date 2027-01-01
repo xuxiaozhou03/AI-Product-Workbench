@@ -809,7 +809,50 @@ function App() {
                   <ReactMarkdown>{renderPRDMarkdown(prdDocument)}</ReactMarkdown>
                 ) : <p>正在加载结构化 PRD…</p>}
               </div>
-              : prdView==="units" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>可追踪需求单元</h2><p>每条需求单元可独立确认，并映射到原型页面和交互。{unitsLoading ? " 正在读取本地记录…" : " 确认状态已接入 SQLite。"}</p></div><button className="outline-btn" onClick={()=>void queueAgentTask("将当前 PRD 拆解为更细的可追踪需求单元。","product","decompose_requirement_units")}><Sparkles size={13}/> Agent 拆解</button></div><div className="gap-item"><span>Agent 任务队列</span><div><strong>{agentRunsLoading ? "正在读取…" : `${agentRuns.length} 条任务记录`}</strong><p>当前仅登记任务与输入版本基线；没有连接真实模型，不会伪报运行成功。</p>{agentRuns.slice(0,5).map(run=><div key={run.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginTop:6}}><small>{run.taskType} · {run.status==="queued"?"待执行":run.status==="cancelled"?"已取消":run.status} · {new Date(run.createdAt).toLocaleString("zh-CN")}</small>{run.status==="queued"&&<button className="confirm-link" onClick={()=>void cancelQueuedAgentRun(run)}>取消任务</button>}</div>)}</div></div>{requirementUnits.map(unit=><div className="unit-card" key={unit.id}><button className="unit-card-head" onClick={()=>setExpandedUnit(expandedUnit===unit.key?"":unit.key)}><span className="unit-id">{unit.key}</span><strong>{unit.title}</strong><span className={confirmedUnits.includes(unit.id)?"unit-confirmed":"unit-pending"}>{confirmedUnits.includes(unit.key)?"已确认":"待确认"}</span><ChevronDown size={14}/></button>{undefined<Check size={12}/> 确认需求单元</button>}</div></div>}</div>)}</div>
+              : prdView==="units" ? (
+                <div className="prd-detail-view">
+                  <div className="prd-view-heading">
+                    <div><h2>可追踪需求单元</h2><p>需求单元从 SQLite 记录动态读取，可独立确认。{unitsLoading ? " 正在读取本地记录…" : " 确认状态已接入 SQLite。"}</p></div>
+                    <button className="outline-btn" onClick={()=>void queueAgentTask("将当前 PRD 拆解为更细的可追踪需求单元。","product","decompose_requirement_units")}><Sparkles size={13}/> Agent 拆解</button>
+                  </div>
+                  <div className="gap-item">
+                    <span>Agent 任务队列</span>
+                    <div>
+                      <strong>{agentRunsLoading ? "正在读取…" : `${agentRuns.length} 条任务记录`}</strong>
+                      <p>当前仅登记任务与输入版本基线；没有连接真实模型，不会伪报运行成功。</p>
+                      {agentRuns.slice(0,5).map(run=>(
+                        <div key={run.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginTop:6}}>
+                          <small>{run.taskType} · {run.status==="queued"?"待执行":run.status==="cancelled"?"已取消":run.status} · {new Date(run.createdAt).toLocaleString("zh-CN")}</small>
+                          {run.status==="queued"&&<button className="confirm-link" onClick={()=>void cancelQueuedAgentRun(run)}>取消任务</button>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  {requirementUnits.map(unit=>(
+                    <div className="unit-card" key={unit.id}>
+                      <button className="unit-card-head" onClick={()=>setExpandedUnit(expandedUnit===unit.key?"":unit.key)}>
+                        <span className="unit-id">{unit.key}</span>
+                        <strong>{unit.title}</strong>
+                        <span className={unit.certainty==="confirmed"?"unit-confirmed":"unit-pending"}>{unit.certainty==="confirmed"?"已确认":"待确认"}</span>
+                        <ChevronDown size={14}/>
+                      </button>
+                      {expandedUnit===unit.key&&(
+                        <div className="unit-card-body">
+                          <p>{unit.description}</p>
+                          <div><b>验收标准</b><span>请补充可验证的验收条件。</span></div>
+                          <div><b>原型映射</b><span>待建立页面与交互映射</span></div>
+                          <div className="unit-actions">
+                            <button onClick={()=>void queueAgentTask(`检查 ${unit.key}「${unit.title}」的边界和异常规则。`,"product","review_requirement_unit")}>让 Agent 检查</button>
+                            {unit.certainty==="confirmed"
+                              ? <button onClick={()=>void updateUnitConfirmation(unit.key,false)}>撤销确认</button>
+                              : <button className="confirm-link" onClick={()=>void updateUnitConfirmation(unit.key,true)}><Check size={12}/> 确认需求单元</button>}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )
               : prdView==="gaps" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>需求缺口与待确认项</h2><p>区分阻塞项、待确认项和建议完善项，不用单一完整度分数代替判断。</p></div></div><div className="gap-item gap-block"><span>阻塞项</span><div><strong>无</strong><p>当前没有阻止 PRD 继续推进的关键缺失信息。</p></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>客户状态是否允许多选？</strong><p>当前筛选规则按单选设计，需要确认是否支持同时选择多个状态。</p><button onClick={()=>void queueAgentTask("分析客户状态筛选采用单选还是多选更合理，并列出影响。","product","analyze_open_question")}>交给 Agent 分析</button></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>默认排序规则</strong><p>未明确首次进入列表时的默认排序字段与方向。</p><button onClick={()=>void queueAgentTask("分析客户列表默认排序规则，并提出建议供我确认。","product","analyze_open_question")}>交给 Agent 分析</button></div></div><div className="gap-item gap-suggest"><span>建议完善</span><div><strong>空结果与异常反馈</strong><p>建议补充网络异常、无匹配结果和权限不足时的反馈规则。</p></div></div></div>
               : <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>PRD 版本记录</h2><p>确认后的版本作为基线，后续修改保留差异，不静默覆盖。</p></div><button className="outline-btn" onClick={()=>setMessages([...messages,"请产品 Agent 总结当前 PRD 相对上一版本的变化。"])}>分析版本差异</button></div>{prdVersions.map((version,index)=><div className="version-row" key={version.id}><div className="version-dot">{index===0?<Clock3 size={13}/>:<Check size={13}/>}</div><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button onClick={()=>{setPrdDocument(version.structuredContent);setPrdSummary(version.structuredContent.summary);setPrdBaseVersionId(version.id);setMessages([...messages,`已查看 PRD v${version.versionNumber}。恢复历史版本应另建版本，不覆盖历史记录。`]);}}>查看内容</button></div>)}</div>}
             </div> : <div className="prototype-content">
