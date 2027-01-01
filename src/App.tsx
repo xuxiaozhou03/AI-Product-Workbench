@@ -342,7 +342,7 @@ function App() {
     }
   };
 
-  const saveDesignSystem = async () => {
+  const saveDesignSystem = async (nextStatus: "待整理" | "待确认" | "已确认" = designStatus) => {
     if (!projectId) return;
     try {
       setDesignSaving(true);
@@ -356,8 +356,8 @@ function App() {
         designSystemId: parent.id,
         versionNumber: nextNumber,
         changeSummary: "更新项目设计规范",
-        status: designStatus === "已确认" ? "confirmed" : "draft",
-        structuredContent: { sources, confirmedSpecs, designStatus },
+        status: nextStatus === "已确认" ? "confirmed" : "draft",
+        structuredContent: { sources, confirmedSpecs, designStatus: nextStatus },
         sourceRefs: sources,
         createdAt: now,
         createdBy: "user",
@@ -514,7 +514,7 @@ function App() {
               </> : <><div className="design-section-head"><div><h2>{{tokens:"基础变量",components:"组件规范",interaction:"交互与动效",responsive:"响应式与适配"}[designTab]}</h2><p>查看、确认并通过 Agent 对话持续维护这类设计规则。</p></div><button className="outline-btn" onClick={()=>setMessages([...messages,`请设计师 Agent 帮我梳理并完善「${({tokens:"基础变量",components:"组件规范",interaction:"交互与动效",responsive:"响应式与适配"} as Record<string,string>)[designTab]}」规范。`])}><MessageSquare size={13}/> 让 Agent 完善</button></div><div className="category-placeholder"><div className="design-icon">{designTab==="tokens"?<Palette size={23}/>:designTab==="components"?<GridIcon size={23}/>:designTab==="interaction"?<MousePointer2 size={23}/>:<Smartphone size={23}/>}</div><h3>这部分规范正在等待整理</h3><p>设计师 Agent 可以从已导入资料中提取相关规则，也可以根据现有规范提出建议。<br/>所有推断内容都会明确标注，不会自动成为已确认规范。</p><button className="primary-btn" onClick={()=>setMessages([...messages,"请设计师 Agent 分析现有资料，整理当前分类下的候选规范。"])}><Sparkles size={14}/> 请求 Agent 分析</button></div></>}
             </section>
           </div>
-          <div className="design-bottom-bar"><span><CheckCircle2 size={13}/> 已确认规范将作为后续所有需求原型的统一约束</span><button className="primary-btn" disabled={designSaving || !projectId} onClick={()=>{setDesignStatus(confirmedSpecs.length>=8?"已确认":"待确认");void saveDesignSystem();}}>{designSaving?"保存中…":"保存规范状态"} <ArrowRight size={13}/></button></div>
+          <div className="design-bottom-bar"><span><CheckCircle2 size={13}/> 已确认规范将作为后续所有需求原型的统一约束</span><button className="primary-btn" disabled={designSaving || !projectId} onClick={()=>{setDesignStatus(confirmedSpecs.length>=8?"已确认":"待确认");void saveDesignSystem(confirmedSpecs.length>=8?"已确认":"待确认");}}>{designSaving?"保存中…":"保存规范状态"} <ArrowRight size={13}/></button></div>
         </div> : <div className="simple-page"><div className="page-heading"><div><div className="eyebrow">PROJECT OVERVIEW <span>·</span> 00</div><h1>项目概览</h1><p>查看项目进度、Agent 工作状态和最近的交付成果。</p></div><button className="primary-btn" onClick={()=>setActiveNav("requirements")}><ArrowRight size={15}/> 进入需求管理</button></div><div className="overview-grid"><div className="overview-card"><span>需求总数</span><strong>{requirements.length}</strong><small>当前项目需求</small></div><div className="overview-card"><span>已完成</span><strong>{requirements.filter(r=>r.status==="已完成").length}</strong><small>已建立确认基线</small></div><div className="overview-card"><span>Agent 协作</span><strong>3</strong><small>产品 · 设计 · 原型</small></div></div><div className="overview-card wide"><h2>最近更新</h2>{requirements.slice(0,3).map(r=><button className="recent-row" key={r.id} onClick={()=>{setSelectedId(r.id);setActiveNav("requirements");}}><FileText size={16}/><span>{r.title}</span><small>{r.updated}</small><ChevronRight size={15}/></button>)}</div></div>}
       </main>
       {showImport && <div className="modal-backdrop" onClick={()=>setShowImport(false)}><div className="modal import-modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">DESIGN SOURCES</span><h2>导入设计资料</h2></div><button className="icon-btn" onClick={()=>setShowImport(false)}><X size={18}/></button></div><div className="import-types"><button className={sourceType==="file"?"chosen":""} onClick={()=>setSourceType("file")}><FileUp size={15}/> 设计文件</button><button className={sourceType==="url"?"chosen":""} onClick={()=>setSourceType("url")}><Link2 size={15}/> 在线地址</button><button className={sourceType==="library"?"chosen":""} onClick={()=>setSourceType("library")}><Layers3 size={15}/> 组件库</button></div><label>{sourceType==="file"?"文件名称（演示）":sourceType==="url"?"设计资料 URL":"组件库名称或文档地址"}</label><input autoFocus value={sourceInput} onChange={e=>setSourceInput(e.target.value)} placeholder={sourceType==="file"?"例如：品牌设计规范.pdf":sourceType==="url"?"https://...":"例如：Ant Design / 内部组件库"}/><p>当前为交互原型：资料仅记录名称，不会实际上传或解析文件。后续接入设计师 Agent 后，将执行内容提取与规范识别。</p><div className="modal-actions"><button className="outline-btn" onClick={()=>setShowImport(false)}>取消</button><button className="primary-btn" disabled={!sourceInput.trim()} onClick={()=>{setSources([...sources,sourceInput.trim()]);setSourceInput("");setShowImport(false);setMessages([...messages,"已登记一份设计资料。真实文件解析与规范提取能力将在后续接入。"]);}}>添加资料 <ArrowRight size={13}/></button></div></div></div>}
