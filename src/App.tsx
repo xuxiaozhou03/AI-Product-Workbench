@@ -84,7 +84,7 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
   const applyProposal = () => {
     if (!proposal || proposal.status !== "待确认") return;
     const next = prototypeVersion + 1;
-    setSnapshots([{version:"v0."+prototypeVersion,note:"应用修改前自动保存",time:"刚刚",data:customers},...snapshots]);
+    setSnapshots([{version:"v0."+prototypeVersion+"-修改前",note:"应用修改前自动保存",time:"刚刚",data:customers},...snapshots]);
     setPrototypeVersion(next);
     setAppliedChange(proposal.goal);
     setProposal({...proposal,status:"已应用"});
