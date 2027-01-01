@@ -38,3 +38,4 @@ jobs:
             libayatana-appindicator3-dev
       - run: npm install
       - run: cargo check --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
