@@ -246,7 +246,6 @@ function App() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [conversationReady, setConversationReady] = useState(false);
   const [persistedMessageCount, setPersistedMessageCount] = useState(0);
-  const [conversationPersistence, setConversationPersistence] = useState<"loading" | "ready" | "error">("loading");
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -441,7 +440,6 @@ function App() {
     if (!requirementId) return;
     let active = true;
     setConversationReady(false);
-    setConversationPersistence("loading");
     setActiveConversationId(null);
     setPersistedMessageCount(0);
     const loadConversation = async () => {
@@ -476,11 +474,9 @@ function App() {
         setActiveConversationId(conversation.id);
         setMessages(records.map((item) => item.content));
         setPersistedMessageCount(records.length);
-        setConversationPersistence("ready");
         setConversationReady(true);
       } catch (error) {
         if (!active) return;
-        setConversationPersistence("error");
         setPersistenceError(error instanceof Error ? error.message : String(error));
       }
     };
@@ -505,11 +501,9 @@ function App() {
         }
         if (active) {
           setPersistedMessageCount(messages.length);
-          setConversationPersistence("ready");
         }
       } catch (error) {
         if (!active) return;
-        setConversationPersistence("error");
         setPersistenceError(error instanceof Error ? error.message : String(error));
       }
     };
