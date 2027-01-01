@@ -108,7 +108,6 @@ fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), 
 struct AppendArtifactVersionInput {
     kind: String,
     parent_id: String,
-    scope_id: String,
     version: serde_json::Value,
 }
 
