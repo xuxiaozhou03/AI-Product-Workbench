@@ -8,7 +8,7 @@
 
 仓库已有主要工作区界面和本地交互演示，包括项目概览、需求管理、设计规范、PRD 工作区、需求单元、原型预览、Mock 数据、修改提案和版本快照。
 
-当前 UI 仍有部分演示状态。已落地 SQLite v1/v2 migrations、项目/需求 Repository、PRD 版本原子追加与读取、文件资产读写和 SHA-256 校验；项目初始化、需求列表加载和新建需求已接入 SQLite。PRD 编辑器仍待进一步抽离；需求单元、对话消息和 AgentRun 已新增 SQLite Repository adapters（尚未接入对应 UI）；设计规范、技术配置和原型版本仍待迁移。重启恢复测试、真实 Agent、原型沙箱和自动化质量检查尚未接入。界面上的“Agent 分析”目前不能视为真实模型执行。
+当前 UI 仍有部分演示状态。已落地 SQLite v1/v2 migrations、项目/需求 Repository、PRD 版本原子追加与读取、文件资产读写和 SHA-256 校验；项目初始化、需求列表加载和新建需求已接入 SQLite。PRD 编辑器仍待进一步抽离；需求单元、对话消息和 AgentRun 已新增 SQLite Repository adapters（尚未接入对应 UI）；设计规范、技术配置和原型版本已具备 SQLite Repository 读取接口；父记录可按项目/需求幂等初始化，三个版本追加路径已改为 Rust rusqlite transaction 原子写入（版本行与 current_version_id 同事务提交）。调用方仍需先调用 ensureForProject / ensureForRequirement，再追加版本；当前尚未接入 UI。重启恢复测试、真实 Agent、原型沙箱和自动化质量检查尚未接入。界面上的“Agent 分析”目前不能视为真实模型执行。
 
 ## 迭代顺序
 
@@ -28,6 +28,8 @@
 - 核心页面无阻断性运行错误。
 
 ### I-1：本地数据持久化
+
+最近进展：原型、设计规范、技术配置的父记录初始化接口已补齐；版本追加通过单个 Rust 命令在 rusqlite transaction 中完成，避免版本记录与 current-version 指针分离提交。版本号仍由调用方提供，唯一约束负责拒绝重复版本号；自动分配/并发重试尚未实现。
 
 <状态>：进行中。已接入 Tauri SQL 插件与 SQLite v1/v2 migrations；项目/需求基础 Repository、PRD 版本追加/读取、文件资产 Repository 和摘要校验已实现；项目初始化、需求列表加载及新建需求已接入 SQLite。备份恢复、其他 UI 状态迁移及桌面重启验收尚未完成。新增的需求单元/对话/AgentRun adapters 当前按记录逐条写入，尚未完成批量事务封装与 UI 接入。
 
