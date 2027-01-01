@@ -19,6 +19,8 @@
 - [决策记录](docs/decisions/decision-log.md)
 - [第一阶段实现路线图](docs/implementation-roadmap.md)
 - [本地数据模型与持久化方案（草案）](docs/data-model-and-persistence.md)
+- [领域模型类型定义](src/domain/model.ts)
+- [持久化 Repository 接口](src/domain/repositories.ts)
 
 ## 第一期边界
 
