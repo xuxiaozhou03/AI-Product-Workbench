@@ -16,17 +16,3 @@ export function getDatabase(): Promise<Database> {
   return databasePromise;
 }
 
-export async function executeInTransaction<T>(
-  operation: (database: Database) => Promise<T>,
-): Promise<T> {
-  const database = await getDatabase();
-  await database.execute("BEGIN IMMEDIATE");
-  try {
-    const result = await operation(database);
-    await database.execute("COMMIT");
-    return result;
-  } catch (error) {
-    await database.execute("ROLLBACK");
-    throw error;
-  }
-}
