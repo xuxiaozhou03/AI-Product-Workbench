@@ -151,9 +151,23 @@ fn write_asset(app: AppHandle, input: AssetWriteInput) -> Result<(String, u64, S
 
 #[tauri::command]
 fn read_asset(app: AppHandle, relative_path: String) -> Result<Vec<u8>, String> {
-    let root = app.path().app_data_dir().map_err(|error| error.to_string())?;
-    let path = safe_asset_path(&root, &relative_path)?;
-    std::fs::read(path).map_err(|error| error.to_string())
+    if !relative_path.starts_with("assets/") {
+        return Err("只能读取工作区资产目录中的文件".to_string());
+    }
+    let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let path = safe_asset_path(&app_data, &relative_path)?;
+    let connection = Connection::open(database_path(&app)).map_err(|error| error.to_string())?;
+    let expected_hash: String = connection.query_row(
+        "SELECT sha256 FROM asset_files WHERE relative_path = ?1",
+        params![relative_path],
+        |row| row.get(0),
+    ).map_err(|error| format!("资产索引不存在：{error}"))?;
+    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let actual_hash = format!("{:x}", Sha256::digest(&bytes));
+    if actual_hash != expected_hash {
+        return Err("资产校验失败：文件内容与索引摘要不一致".to_string());
+    }
+    Ok(bytes)
 }
 
 #[tauri::command]
