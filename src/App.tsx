@@ -6,8 +6,8 @@ import { sqliteWorkspaceRepository } from "./infrastructure/persistence/workspac
 import {
   Activity, ArrowRight, Bell, Bot, Check, CheckCheck, ChevronDown, ChevronRight,
   Command, FileText, FolderKanban, Layers3, LayoutDashboard, MessageSquare,
-  MoreHorizontal, PanelLeftClose, Plus, Search, Send, Settings2, Sparkles,
-  WandSparkles, X, Zap, Upload, Link2, Palette, MousePointer2, Smartphone,
+  MoreHorizontal, PanelLeftClose, Plus, Search, Settings2, Sparkles,
+  WandSparkles, X, Upload, Link2, Palette, MousePointer2, Smartphone,
   CheckCircle2, Clock3, FileUp
 } from "lucide-react";
 
@@ -166,7 +166,6 @@ function App() {
   const [messages, setMessages] = useState(["我已经梳理了客户列表的核心需求。接下来可以继续补充筛选规则，或让我生成对应页面原型。"]);
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState("");
-  const [showAgentMenu, setShowAgentMenu] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [designTab, setDesignTab] = useState<"overview" | "tokens" | "components" | "interaction" | "responsive">("overview");
   const [designStatus, setDesignStatus] = useState<"待整理" | "待确认" | "已确认">("待确认");
@@ -362,11 +361,7 @@ function App() {
       setPersistenceError(error instanceof Error ? error.message : String(error));
     }
   };
-  const sendMessage = () => {
-    if (!chat.trim()) return;
-    setMessages([...messages, chat.trim()]);
-    setChat("");
-  };
+
   return (
     <div className="app-shell">
       <aside className={`sidebar ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
