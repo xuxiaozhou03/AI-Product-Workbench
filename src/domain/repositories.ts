@@ -104,6 +104,8 @@ export interface AgentRunRepository {
   getById(runId: string): Promise<AgentRun | null>;
   create(run: AgentRun): Promise<void>;
   update(run: AgentRun): Promise<void>;
+  /** Atomically update only when the persisted status still matches the caller snapshot. */
+  updateIfStatus(run: AgentRun, expectedStatus: AgentRun["status"]): Promise<boolean>;
 }
 
 /** File assets live outside the relational metadata store. */
