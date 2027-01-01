@@ -106,22 +106,20 @@ function PrototypeWorkspace({ onAskAgent, requirementId }: { onAskAgent: (prompt
       const parent = prototypeParentId
         ? { id: prototypeParentId }
         : await sqlitePrototypeRepository.ensureForRequirement(requirementId, crypto.randomUUID(), new Date().toISOString());
-      const existing = await sqlitePrototypeRepository.listVersions(parent.id);
-      const next = Math.max(0, ...existing.map((item) => item.versionNumber)) + 1;
       const versionId = crypto.randomUUID();
       const payload = new TextEncoder().encode(JSON.stringify({ data, regionFilterEnabled: regionEnabled, note }));
       const asset = await tauriAssetRepository.put(requirementId, versionId, "mock-data.json", payload);
       const now = new Date().toISOString();
       const version: PrototypeVersion = {
-        id: versionId, prototypeId: parent.id, versionNumber: next, changeSummary: note,
+        id: versionId, prototypeId: parent.id, versionNumber: 0, changeSummary: note,
         status: "draft", createdAt: now, createdBy: "user",
         assetManifest: [{ relativePath: asset.relativePath, mediaType: "application/json", sizeBytes: asset.sizeBytes, sha256: asset.sha256 }],
         entryPath: "mock-data.json",
       };
-      await sqlitePrototypeRepository.appendVersion(parent.id, version);
+      const assignedVersion = await sqlitePrototypeRepository.appendVersion(parent.id, version);
       setPrototypeParentId(parent.id);
-      setPrototypeVersion(next);
-      setSnapshots((current) => [{ id: versionId, version: "v0." + next, note, time: "刚刚", data, regionFilterEnabled: regionEnabled }, ...current]);
+      setPrototypeVersion(assignedVersion);
+      setSnapshots((current) => [{ id: versionId, version: "v0." + assignedVersion, note, time: "刚刚", data, regionFilterEnabled: regionEnabled }, ...current]);
       setPrototypePersistence("ready");
       setPrototypePanel("versions");
       return true;
@@ -419,7 +417,7 @@ function App() {
       const version: PRDVersion = {
         id: crypto.randomUUID(),
         prdId: existing.id,
-        versionNumber: Math.max(0, ...versions.map((item) => item.versionNumber)) + 1,
+        versionNumber: 0,
         changeSummary: "更新需求背景与概述",
         status: "draft",
         structuredContent: nextDocument,
@@ -428,9 +426,10 @@ function App() {
         createdBy: "user",
         ...(prdBaseVersionId && prdBaseVersionId !== existing.currentVersionId ? { restoreFromVersionId: prdBaseVersionId } : {}),
       };
-      await sqliteWorkspaceRepository.appendPRDVersion(requirement.id, existing.id, version);
+      const assignedVersion = await sqliteWorkspaceRepository.appendPRDVersion(requirement.id, existing.id, version);
+      const savedVersion = { ...version, versionNumber: assignedVersion };
       setPrdDocument(nextDocument);
-      setPrdVersions([version, ...versions]);
+      setPrdVersions([savedVersion, ...versions]);
       setPrdBaseVersionId(version.id);
       setPrdEditMode(false);
       setPersistenceStatus("saved");
@@ -645,12 +644,10 @@ function App() {
       setPersistenceStatus("saving");
       const now = new Date().toISOString();
       const parent = await sqliteDesignSystemRepository.ensureForProject(projectId, crypto.randomUUID(), now);
-      const versions = await sqliteDesignSystemRepository.listVersions(parent.id);
-      const nextNumber = Math.max(0, ...versions.map((item) => item.versionNumber)) + 1;
       const version: DesignSystemVersion = {
         id: crypto.randomUUID(),
         designSystemId: parent.id,
-        versionNumber: nextNumber,
+        versionNumber: 0,
         changeSummary: "更新项目设计规范",
         status: nextStatus === "已确认" ? "confirmed" : "draft",
         structuredContent: { sources, confirmedSpecs, designStatus: nextStatus },
@@ -658,11 +655,11 @@ function App() {
         createdAt: now,
         createdBy: "user",
       };
-      await sqliteDesignSystemRepository.appendVersion(parent.id, version);
-      setDesignVersionNumber(nextNumber);
+      const assignedVersion = await sqliteDesignSystemRepository.appendVersion(parent.id, version);
+      setDesignVersionNumber(assignedVersion);
       setPersistenceStatus("saved");
       setPersistenceError("");
-      setMessages((current) => [...current, `设计规范已保存为 v${nextNumber}，共 ${confirmedSpecs.length}/8 项确认。`]);
+      setMessages((current) => [...current, `设计规范已保存为 v${assignedVersion}，共 ${confirmedSpecs.length}/8 项确认。`]);
     } catch (error) {
       setPersistenceStatus("error");
       setPersistenceError(error instanceof Error ? error.message : String(error));
@@ -678,23 +675,21 @@ function App() {
       setPersistenceStatus("saving");
       const now = new Date().toISOString();
       const parent = await sqliteTechConfigRepository.ensureForProject(projectId, crypto.randomUUID(), now);
-      const versions = await sqliteTechConfigRepository.listVersions(parent.id);
-      const nextNumber = Math.max(0, ...versions.map((item) => item.versionNumber)) + 1;
       const version: TechConfigVersion = {
         id: crypto.randomUUID(),
         techConfigId: parent.id,
-        versionNumber: nextNumber,
+        versionNumber: 0,
         changeSummary: "更新项目技术配置",
         status: "draft",
         structuredContent: techConfig,
         createdAt: now,
         createdBy: "user",
       };
-      await sqliteTechConfigRepository.appendVersion(parent.id, version);
-      setTechVersionNumber(nextNumber);
+      const assignedVersion = await sqliteTechConfigRepository.appendVersion(parent.id, version);
+      setTechVersionNumber(assignedVersion);
       setPersistenceStatus("saved");
       setPersistenceError("");
-      setMessages((current) => [...current, `项目技术配置已保存为 v${nextNumber}。`]);
+      setMessages((current) => [...current, `项目技术配置已保存为 v${assignedVersion}。`]);
     } catch (error) {
       setPersistenceStatus("error");
       setPersistenceError(error instanceof Error ? error.message : String(error));
