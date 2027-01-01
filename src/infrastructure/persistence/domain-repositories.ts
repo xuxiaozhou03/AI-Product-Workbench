@@ -199,10 +199,10 @@ export class SQLitePrototypeRepository implements PrototypeRepository {
     const rows=await db.select<Array<VersionBaseRow & {prototype_id:string;asset_manifest_json:string;entry_path:string;prd_version_id:string|null;design_system_version_id:string|null;tech_config_version_id:string|null;validation_summary:string|null}>>("SELECT * FROM prototype_versions WHERE id=$1 LIMIT 1",[id]);
     const r=rows[0]; return r?{...mapVersionBase(r),prototypeId:r.prototype_id,assetManifest:JSON.parse(r.asset_manifest_json) as PrototypeVersion["assetManifest"],entryPath:r.entry_path,...(r.prd_version_id?{prdVersionId:r.prd_version_id}:{}),...(r.design_system_version_id?{designSystemVersionId:r.design_system_version_id}:{}),...(r.tech_config_version_id?{techConfigVersionId:r.tech_config_version_id}:{}),...(r.validation_summary?{validationSummary:r.validation_summary}:{})}:null;
   }
-  async appendVersion(id:string,v:PrototypeVersion):Promise<void> {
+  async appendVersion(id:string,v:PrototypeVersion):Promise<number> {
     if(v.prototypeId!==id) throw new Error("原型版本归属与保存目标不一致");
     await getDatabase();
-    await invoke("append_artifact_version",{input:{kind:"prototype",parentId:id,version:v}});
+    return await invoke<number>("append_artifact_version",{input:{kind:"prototype",parentId:id,version:v}});
   }
 }
 
@@ -222,10 +222,10 @@ export class SQLiteDesignSystemRepository implements DesignSystemRepository {
     const db=await getDatabase(); const rows=await db.select<Array<VersionBaseRow & {design_system_id:string;structured_content_json:string;source_refs_json:string}>>("SELECT * FROM design_system_versions WHERE design_system_id=$1 ORDER BY version_number DESC",[id]);
     return rows.map(r=>({...mapVersionBase(r),designSystemId:r.design_system_id,structuredContent:JSON.parse(r.structured_content_json) as Record<string,unknown>,sourceRefs:JSON.parse(r.source_refs_json) as string[]}));
   }
-  async appendVersion(id:string,v:DesignSystemVersion):Promise<void> {
+  async appendVersion(id:string,v:DesignSystemVersion):Promise<number> {
     if(v.designSystemId!==id) throw new Error("设计规范版本归属与保存目标不一致");
     await getDatabase();
-    await invoke("append_artifact_version",{input:{kind:"designSystem",parentId:id,version:v}});
+    return await invoke<number>("append_artifact_version",{input:{kind:"designSystem",parentId:id,version:v}});
   }
 }
 
@@ -245,10 +245,10 @@ export class SQLiteTechConfigRepository implements TechConfigRepository {
     const db=await getDatabase(); const rows=await db.select<Array<VersionBaseRow & {tech_config_id:string;structured_content_json:string}>>("SELECT * FROM tech_config_versions WHERE tech_config_id=$1 ORDER BY version_number DESC",[id]);
     return rows.map(r=>({...mapVersionBase(r),techConfigId:r.tech_config_id,structuredContent:JSON.parse(r.structured_content_json) as Record<string,unknown>}));
   }
-  async appendVersion(id:string,v:TechConfigVersion):Promise<void> {
+  async appendVersion(id:string,v:TechConfigVersion):Promise<number> {
     if(v.techConfigId!==id) throw new Error("技术配置版本归属与保存目标不一致");
     await getDatabase();
-    await invoke("append_artifact_version",{input:{kind:"techConfig",parentId:id,version:v}});
+    return await invoke<number>("append_artifact_version",{input:{kind:"techConfig",parentId:id,version:v}});
   }
 }
 
