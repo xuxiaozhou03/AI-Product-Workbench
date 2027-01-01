@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Project, Requirement as DomainRequirement } from "./domain/model";
+import type { PRDVersion, Project, Requirement as DomainRequirement } from "./domain/model";
+import type { PRDDocument } from "./domain/prd-document";
+import { renderPRDMarkdown } from "./domain/prd-document";
 import { sqliteWorkspaceRepository } from "./infrastructure/persistence/workspace-repository";
 import {
   Activity, ArrowRight, Bell, Bot, Check, CheckCheck, ChevronDown, ChevronRight,
@@ -146,6 +148,10 @@ function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [persistenceStatus, setPersistenceStatus] = useState<"loading" | "saved" | "saving" | "error">("loading");
   const [persistenceError, setPersistenceError] = useState("");
+  const [prdDocument, setPrdDocument] = useState<PRDDocument | null>(null);
+  const [prdSummary, setPrdSummary] = useState("");
+  const [prdVersions, setPrdVersions] = useState<PRDVersion[]>([]);
+  const [prdSaving, setPrdSaving] = useState(false);
   const [activeNav, setActiveNav] = useState("requirements");
   const [requirements, setRequirements] = useState(initialRequirements);
   const [selectedId, setSelectedId] = useState("REQ-024");
@@ -225,6 +231,99 @@ function App() {
     void initialize();
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!projectId || !selectedId) return;
+    let active = true;
+    const loadPRD = async () => {
+      try {
+        const requirement = await sqliteWorkspaceRepository.getRequirementByKey(projectId, selectedId);
+        if (!requirement) return;
+        let prd = await sqliteWorkspaceRepository.getPRDByRequirement(requirement.id);
+        let versions = prd ? await sqliteWorkspaceRepository.listPRDVersions(prd.id) : [];
+        if (!prd || versions.length === 0) {
+          const now = new Date().toISOString();
+          const requirementView = requirements.find((item) => item.id === selectedId);
+          const document: PRDDocument = {
+            schemaVersion: 1,
+            title: requirementView?.title ?? selectedId,
+            summary: requirementView?.desc ?? "",
+            goals: ["明确需求目标与用户价值", "定义可验证的功能行为与验收标准"],
+            nonGoals: [],
+            userRoles: [{ id: "ROLE-001", name: "业务人员", description: "使用工作台完成日常业务操作的用户。" }],
+            scenarios: [],
+            functionalRequirements: [],
+            businessRules: [],
+            dataDefinitions: [],
+            exceptions: [],
+            openQuestions: [],
+            updatedAt: now,
+          };
+          const prdId = prd?.id ?? crypto.randomUUID();
+          const version: PRDVersion = {
+            id: crypto.randomUUID(),
+            prdId,
+            versionNumber: 1,
+            changeSummary: "初始化结构化 PRD",
+            status: "draft",
+            structuredContent: document,
+            markdownContent: renderPRDMarkdown(document),
+            createdAt: now,
+            createdBy: "user",
+          };
+          await sqliteWorkspaceRepository.appendPRDVersion(requirement.id, prdId, version);
+          prd = await sqliteWorkspaceRepository.getPRDByRequirement(requirement.id);
+          versions = prd ? await sqliteWorkspaceRepository.listPRDVersions(prd.id) : [version];
+        }
+        const current = versions.find((version) => version.id === prd?.currentVersionId) ?? versions[0];
+        if (!active || !current) return;
+        setPrdDocument(current.structuredContent);
+        setPrdSummary(current.structuredContent.summary);
+        setPrdVersions(versions);
+      } catch (error) {
+        if (!active) return;
+        setPersistenceStatus("error");
+        setPersistenceError(error instanceof Error ? error.message : String(error));
+      }
+    };
+    void loadPRD();
+    return () => { active = false; };
+  }, [projectId, selectedId, requirements]);
+
+  const savePRDSummary = async () => {
+    if (!projectId || !prdDocument || !selectedId) return;
+    try {
+      setPrdSaving(true);
+      const requirement = await sqliteWorkspaceRepository.getRequirementByKey(projectId, selectedId);
+      if (!requirement) throw new Error("找不到当前需求记录");
+      const existing = await sqliteWorkspaceRepository.getPRDByRequirement(requirement.id);
+      if (!existing) throw new Error("当前需求尚未初始化 PRD");
+      const versions = await sqliteWorkspaceRepository.listPRDVersions(existing.id);
+      const nextDocument: PRDDocument = { ...prdDocument, summary: prdSummary, updatedAt: new Date().toISOString() };
+      const version: PRDVersion = {
+        id: crypto.randomUUID(),
+        prdId: existing.id,
+        versionNumber: Math.max(0, ...versions.map((item) => item.versionNumber)) + 1,
+        changeSummary: "更新需求背景与概述",
+        status: "draft",
+        structuredContent: nextDocument,
+        markdownContent: renderPRDMarkdown(nextDocument),
+        createdAt: nextDocument.updatedAt,
+        createdBy: "user",
+      };
+      await sqliteWorkspaceRepository.appendPRDVersion(requirement.id, existing.id, version);
+      setPrdDocument(nextDocument);
+      setPrdVersions([version, ...versions]);
+      setPrdEditMode(false);
+      setPersistenceStatus("saved");
+      setPersistenceError("");
+    } catch (error) {
+      setPersistenceStatus("error");
+      setPersistenceError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPrdSaving(false);
+    }
+  };
 
   const selected = requirements.find(r => r.id === selectedId) ?? requirements[0];
   const filtered = useMemo(() => requirements.filter(r => (r.title + r.id + r.desc).toLowerCase().includes(query.toLowerCase())), [requirements, query]);
@@ -318,12 +417,12 @@ function App() {
             <div className="detail-header"><div><div className="detail-kicker">{selected.id} <span className={`status status-${selected.status}`}><i/>{selected.status}</span></div><h2>{selected.title}</h2><p>{selected.desc}</p></div><button className="icon-btn"><MoreHorizontal size={18}/></button></div>
             <div className="asset-tabs"><button className={workspaceTab==="prd"?"tab-active":""} onClick={()=>setWorkspaceTab("prd")}><FileText size={15}/> PRD 文档 <span className="tab-check"><Check size={11}/></span></button><button className={workspaceTab==="prototype"?"tab-active":""} onClick={()=>setWorkspaceTab("prototype")}><Layers3 size={15}/> 交互原型 <span className="tab-count">2</span></button><button className="tab-spacer" aria-label="more"><MoreHorizontal size={17}/></button></div>
             {workspaceTab === "prd" ? <div className="asset-content">
-              <div className="document-toolbar"><div><span className="doc-live"><i/> 草稿</span><span className="doc-updated">最后编辑于 10 分钟前</span></div><div className="prd-toolbar-actions"><button className="text-btn" onClick={()=>setPrdView("history")}>版本记录 <ArrowRight size={13}/></button><button className="text-btn" onClick={()=>setPrdEditMode(!prdEditMode)}>{prdEditMode?"完成编辑":"编辑 PRD"} <FileText size={12}/></button></div></div>
+              <div className="document-toolbar"><div><span className="doc-live"><i/> 草稿</span><span className="doc-updated">最后编辑于 10 分钟前</span></div><div className="prd-toolbar-actions"><button className="text-btn" onClick={()=>setPrdView("history")}>版本记录 <ArrowRight size={13}/></button><button className="text-btn" disabled={prdSaving || !prdDocument} onClick={prdEditMode ? savePRDSummary : () => setPrdEditMode(true)}>{prdSaving ? "保存中…" : prdEditMode ? "保存新版本" : "编辑 PRD"} <FileText size={12}/></button></div></div>
               <div className="prd-subnav">{[{id:"document",label:"文档"},{id:"units",label:"需求单元"},{id:"gaps",label:"待确认项"},{id:"history",label:"版本记录"}].map(t=><button key={t.id} className={prdView===t.id?"prd-subnav-active":""} onClick={()=>setPrdView(t.id as typeof prdView)}>{t.label}{t.id==="units"&&<span>3</span>}{t.id==="gaps"&&<span className="gap-count">2</span>}</button>)}</div>
-              {prdView==="document" ? <div className="prd-document"><div className="doc-eyebrow">PRODUCT REQUIREMENT DOCUMENT · {selected.id}</div><h1>{selected.title}</h1><p className="doc-lead">{selected.desc}</p><div className="doc-divider"/><div className="prd-section-title"><h3><span>01</span> 需求背景</h3>{prdEditMode&&<span>可编辑</span>}</div>{prdEditMode?<textarea className="prd-inline-editor" defaultValue="随着客户数量持续增长，业务人员需要在统一工作台中快速定位目标客户，减少重复查找和手动筛选成本。"/>:<p>随着客户数量持续增长，业务人员需要在统一工作台中快速定位目标客户，减少重复查找和手动筛选成本。</p>}<h3><span>02</span> 核心目标</h3><ul><li>支持多条件组合筛选，快速定位目标客户。</li><li>筛选条件清晰可见，支持一键清空和条件调整。</li><li>保证筛选结果、列表统计和分页信息保持一致。</li></ul><h3><span>03</span> 功能规则</h3><div className="rule-card"><div><b>FR-001</b><span>关键词搜索</span><em>已确认</em></div><p>支持输入客户名称或手机号进行模糊匹配，输入后可主动搜索。</p></div><div className="rule-card"><div><b>FR-002</b><span>状态筛选</span><em className="rule-pending">待确认</em></div><p>支持按客户状态筛选，状态选项来自统一状态定义。</p></div><div className="rule-card"><div><b>FR-003</b><span>组合筛选</span><em className="rule-pending">待确认</em></div><p>多个筛选条件同时生效，点击重置后恢复默认列表。</p></div><div className="doc-footnote"><CheckCheck size={14}/> PRD 采用固定核心数据模型，章节可随需求动态调整。</div></div>
+              {prdView==="document" ? <div className="prd-document"><div className="doc-eyebrow">PRODUCT REQUIREMENT DOCUMENT · {selected.id}</div><h1>{selected.title}</h1><p className="doc-lead">{selected.desc}</p><div className="doc-divider"/><div className="prd-section-title"><h3><span>01</span> 需求背景</h3>{prdEditMode&&<span>可编辑</span>}</div>{prdEditMode?<textarea className="prd-inline-editor" value={prdSummary} onChange={event=>setPrdSummary(event.target.value)}/>:<p>{prdDocument?.summary ?? "正在加载结构化 PRD…"}</p>}<h3><span>02</span> 核心目标</h3><ul><li>支持多条件组合筛选，快速定位目标客户。</li><li>筛选条件清晰可见，支持一键清空和条件调整。</li><li>保证筛选结果、列表统计和分页信息保持一致。</li></ul><h3><span>03</span> 功能规则</h3><div className="rule-card"><div><b>FR-001</b><span>关键词搜索</span><em>已确认</em></div><p>支持输入客户名称或手机号进行模糊匹配，输入后可主动搜索。</p></div><div className="rule-card"><div><b>FR-002</b><span>状态筛选</span><em className="rule-pending">待确认</em></div><p>支持按客户状态筛选，状态选项来自统一状态定义。</p></div><div className="rule-card"><div><b>FR-003</b><span>组合筛选</span><em className="rule-pending">待确认</em></div><p>多个筛选条件同时生效，点击重置后恢复默认列表。</p></div><div className="doc-footnote"><CheckCheck size={14}/> PRD 采用固定核心数据模型，章节可随需求动态调整。</div></div>
               : prdView==="units" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>可追踪需求单元</h2><p>每条需求单元可独立确认，并映射到原型页面和交互。</p></div><button className="outline-btn" onClick={()=>setMessages([...messages,"请产品 Agent 将当前 PRD 拆解为更细的可追踪需求单元。"])}><Sparkles size={13}/> Agent 拆解</button></div>{[{id:"FR-001",name:"关键词搜索",desc:"用户输入客户名称或手机号后，系统按关键词匹配客户记录。",accept:"输入关键词并提交后，列表仅展示匹配记录；无结果时展示空状态。",page:"客户列表 · 搜索区",state:"已确认"},{id:"FR-002",name:"状态筛选",desc:"用户可按客户状态筛选列表，支持单选状态条件。",accept:"选择状态后列表更新；清除条件后恢复完整列表。",page:"客户列表 · 筛选区",state:"待确认"},{id:"FR-003",name:"组合筛选与重置",desc:"关键词、状态和负责人条件可组合生效，并支持一次性重置。",accept:"多条件按 AND 关系过滤；重置后恢复默认查询。",page:"客户列表 · 筛选区",state:"待确认"}].map(unit=><div className="unit-card" key={unit.id}><button className="unit-card-head" onClick={()=>setExpandedUnit(expandedUnit===unit.id?"":unit.id)}><span className="unit-id">{unit.id}</span><strong>{unit.name}</strong><span className={confirmedUnits.includes(unit.id)?"unit-confirmed":"unit-pending"}>{confirmedUnits.includes(unit.id)?"已确认":"待确认"}</span><ChevronDown size={14}/></button>{expandedUnit===unit.id&&<div className="unit-card-body"><p>{unit.desc}</p><div><b>验收标准</b><span>{unit.accept}</span></div><div><b>原型映射</b><span>{unit.page}</span></div><div className="unit-actions"><button onClick={()=>setMessages([...messages,`请产品 Agent 检查 ${unit.id}「${unit.name}」的边界和异常规则。`])}>让 Agent 检查</button>{confirmedUnits.includes(unit.id)?<button onClick={()=>setConfirmedUnits(confirmedUnits.filter(x=>x!==unit.id))}>撤销确认</button>:<button className="confirm-link" onClick={()=>setConfirmedUnits([...confirmedUnits,unit.id])}><Check size={12}/> 确认需求单元</button>}</div></div>}</div>)}</div>
               : prdView==="gaps" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>需求缺口与待确认项</h2><p>区分阻塞项、待确认项和建议完善项，不用单一完整度分数代替判断。</p></div></div><div className="gap-item gap-block"><span>阻塞项</span><div><strong>无</strong><p>当前没有阻止 PRD 继续推进的关键缺失信息。</p></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>客户状态是否允许多选？</strong><p>当前筛选规则按单选设计，需要确认是否支持同时选择多个状态。</p><button onClick={()=>setMessages([...messages,"请帮我分析客户状态筛选采用单选还是多选更合理，并列出影响。"])}>交给 Agent 分析</button></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>默认排序规则</strong><p>未明确首次进入列表时的默认排序字段与方向。</p><button onClick={()=>setMessages([...messages,"请分析客户列表默认排序规则，并提出建议供我确认。"])}>交给 Agent 分析</button></div></div><div className="gap-item gap-suggest"><span>建议完善</span><div><strong>空结果与异常反馈</strong><p>建议补充网络异常、无匹配结果和权限不足时的反馈规则。</p></div></div></div>
-              : <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>PRD 版本记录</h2><p>确认后的版本作为基线，后续修改保留差异，不静默覆盖。</p></div><button className="outline-btn" onClick={()=>setMessages([...messages,"请产品 Agent 总结当前 PRD 相对上一版本的变化。"])}>分析版本差异</button></div>{[{v:"v0.3",name:"需求单元拆解与验收标准补充",time:"今天 14:32",status:"当前草稿"},{v:"v0.2",name:"补充组合筛选规则",time:"昨天 17:10",status:"已确认基线"},{v:"v0.1",name:"初始需求描述",time:"12 月 28 日 10:05",status:"历史版本"}].map((v,i)=><div className="version-row" key={v.v}><div className="version-dot">{i===0?<Clock3 size={13}/>:<Check size={13}/>}</div><div><strong>{v.v} · {v.name}</strong><p>{v.time} · {v.status}</p></div><button onClick={()=>setMessages([...messages,`请展示 PRD ${v.v} 与当前草稿的差异。`])}>查看差异</button></div>)}</div>}
+              : <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>PRD 版本记录</h2><p>确认后的版本作为基线，后续修改保留差异，不静默覆盖。</p></div><button className="outline-btn" onClick={()=>setMessages([...messages,"请产品 Agent 总结当前 PRD 相对上一版本的变化。"])}>分析版本差异</button></div>{prdVersions.map((version,index)=><div className="version-row" key={version.id}><div className="version-dot">{index===0?<Clock3 size={13}/>:<Check size={13}/>}</div><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button onClick={()=>{setPrdDocument(version.structuredContent);setPrdSummary(version.structuredContent.summary);setMessages([...messages,`已查看 PRD v${version.versionNumber}。恢复历史版本应另建版本，不覆盖历史记录。`]);}}>查看内容</button></div>)}</div>}
             </div> : <div className="prototype-content">
               <PrototypeWorkspace onAskAgent={(prompt) => setMessages([...messages, prompt])} />
             </div>}
