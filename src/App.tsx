@@ -252,7 +252,9 @@ function App() {
   const [messages, setMessages] = useState(["我已经梳理了客户列表的核心需求。接下来可以继续补充筛选规则，或让我生成对应页面原型。"]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [conversationReady, setConversationReady] = useState(false);
-  const [persistedMessageCount, setPersistedMessageCount] = useState(0);\n  const [agentRuns, setAgentRuns] = useState<AgentRun[]>([]);\n  const [agentRunsLoading, setAgentRunsLoading] = useState(false);
+  const [persistedMessageCount, setPersistedMessageCount] = useState(0);
+  const [agentRuns, setAgentRuns] = useState<AgentRun[]>([]);
+  const [agentRunsLoading, setAgentRunsLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
