@@ -153,9 +153,9 @@ export class SQLiteWorkspaceRepository {
     requirementId: string,
     prdId: string,
     version: PRDVersion,
-  ): Promise<void> {
+  ): Promise<number> {
     await getDatabase();
-    await invoke("append_prd_version", {
+    return await invoke<number>("append_prd_version", {
       input: {
         requirementId,
         prdId,
