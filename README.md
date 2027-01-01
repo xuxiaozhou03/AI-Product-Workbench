@@ -15,6 +15,7 @@
 - [产品 Agent 工作规范（阶段方案）](docs/prd-agent-workflow.md)
 
 - [设计师 Agent 工作规范（阶段方案）](docs/design-agent-workflow.md)
+- [原型专家 Agent 工作规范（阶段方案）](docs/prototype-agent-workflow.md)
 - [高保真原型质量标准](docs/prototype-quality.md)
 - [决策记录](docs/decisions/decision-log.md)
 
