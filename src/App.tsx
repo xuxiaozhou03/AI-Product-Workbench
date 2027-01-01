@@ -589,8 +589,8 @@ function App() {
           const initial: ConversationMessage = {
             id: crypto.randomUUID(),
             conversationId: conversation.id,
-            role: "assistant",
-            content: "我已经梳理了当前需求的核心信息。接下来可以继续补充规则，或让我协助完善 PRD 与原型。",
+            role: "system",
+            content: "需求工作区已初始化。当前尚未接入真实对话模型；你可以通过各功能入口登记 Agent 任务，任务会进入待执行队列。",
             attachmentRefs: [],
             createdAt: new Date().toISOString(),
           };
