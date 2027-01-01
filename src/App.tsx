@@ -41,7 +41,10 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
   const [expanded, setExpanded] = useState(false);
   const [form, setForm] = useState({ name:"", company:"", phone:"", owner:"陈经理", status:"潜在客户" as CustomerStatus, amount:"" });
   const [editing, setEditing] = useState(false);
-  const [prototypePanel, setPrototypePanel] = useState<"preview" | "versions" | "checks">("preview");
+  const [prototypePanel, setPrototypePanel] = useState<"preview" | "versions" | "checks" | "proposal">("preview");
+  const [changeRequest, setChangeRequest] = useState("");
+  const [proposal, setProposal] = useState<{goal:string;scope:string;pages:string[];requirements:string[];risk:string;changes:string[];status:"待确认"|"已应用"}|null>(null);
+  const [appliedChange, setAppliedChange] = useState("");
   const [prototypeVersion, setPrototypeVersion] = useState(4);
   const [snapshots, setSnapshots] = useState([{version:"v0.4",note:"客户列表筛选与客户信息维护",time:"当前版本",data:initialCustomers}]);
   const [checks, setChecks] = useState(["页面可正常打开","关键词搜索可用","状态与负责人可组合筛选","详情页可返回列表"]);
@@ -67,14 +70,38 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
     }
     setPage(editing?"detail":"list");
   };
+  const analyzeChange = () => {
+    const goal = changeRequest.trim();
+    if (!goal) return;
+    const broad = /全部|全局|所有页面|主流程|流程/.test(goal);
+    const detail = /详情|编辑|表单/.test(goal);
+    const scope = broad ? "流程级（需重点确认）" : detail ? "页面级" : "组件级 / 局部页面级";
+    const pages = broad ? ["客户列表","客户详情","新建 / 编辑客户"] : detail ? ["客户详情","新建 / 编辑客户"] : ["客户列表"];
+    const requirements = /筛选|搜索|地区|负责人|状态/.test(goal) ? ["FR-001 关键词搜索","FR-002 状态筛选","FR-003 组合筛选"] : ["REQ-024 客户列表与筛选"];
+    const risk = broad ? "影响范围较大，可能改变多个页面或既有流程；应用前需要产品经理重点核对。" : detail ? "可能影响详情与表单之间的数据一致性，需回归编辑和返回路径。" : "预计为局部调整；仍需检查现有列表筛选和需求映射是否受影响。";
+    setProposal({goal,scope,pages,requirements,risk,changes:[`目标：${goal}`,`影响范围：${pages.join("、")}`,`保留现有客户数据、导航结构及未涉及交互`],status:"待确认"});
+  };
+  const applyProposal = () => {
+    if (!proposal || proposal.status !== "待确认") return;
+    const next = prototypeVersion + 1;
+    setSnapshots([{version:"v0."+prototypeVersion,note:"应用修改前自动保存",time:"刚刚",data:customers},...snapshots]);
+    setPrototypeVersion(next);
+    setAppliedChange(proposal.goal);
+    setProposal({...proposal,status:"已应用"});
+    setPrototypePanel("preview");
+    setPage("list");
+    setKeyword(""); setStatus("全部状态"); setOwner("全部负责人");
+    setCheckedItems([]);
+  };
   const money = (n:number) => "¥" + n.toLocaleString("zh-CN");
   return <div className={`prototype-stage ${expanded?"prototype-expanded":""}`}>
     <div className="prototype-toolbar">
       <div><span className="live-pill"><i/> 可交互预览</span><span>原型 v0.{prototypeVersion} · Mock 数据</span></div>
-      <div className="prototype-toolbar-actions"><button className="outline-btn" onClick={saveSnapshot}><Plus size={12}/> 保存版本</button><button className="outline-btn" onClick={()=>setPrototypePanel(prototypePanel==="versions"?"preview":"versions")}>版本记录</button><button className="outline-btn" onClick={()=>setPrototypePanel(prototypePanel==="checks"?"preview":"checks")}>检查清单</button><span className="prototype-page-tag">{page==="list"?"客户列表":page==="detail"?"客户详情":"编辑客户"}</span><button className="outline-btn" onClick={()=>setExpanded(!expanded)}><ArrowRight size={13}/>{expanded?"退出放大":"放大预览"}</button></div>
+      <div className="prototype-toolbar-actions"><button className="outline-btn" onClick={saveSnapshot}><Plus size={12}/> 保存版本</button><button className="outline-btn" onClick={()=>setPrototypePanel(prototypePanel==="versions"?"preview":"versions")}>版本记录</button><button className="outline-btn" onClick={()=>setPrototypePanel(prototypePanel==="checks"?"preview":"checks")}>检查清单</button><button className="outline-btn" onClick={()=>setPrototypePanel("proposal")}>提出修改</button><span className="prototype-page-tag">{page==="list"?"客户列表":page==="detail"?"客户详情":"编辑客户"}</span><button className="outline-btn" onClick={()=>setExpanded(!expanded)}><ArrowRight size={13}/>{expanded?"退出放大":"放大预览"}</button></div>
     </div>
     {prototypePanel==="versions" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型版本记录</strong><small>保存快照用于回溯，恢复版本不会覆盖历史记录。</small></div><button onClick={()=>setPrototypePanel("preview")}>返回预览</button></div>{snapshots.map(snapshot=><div className="prototype-version-row" key={snapshot.version}><div><b>{snapshot.version}</b><strong>{snapshot.note}</strong><small>{snapshot.time} · {snapshot.data.length} 条 Mock 客户记录</small></div><button onClick={()=>restoreSnapshot(snapshot)}>恢复此版本</button></div>)}</div>}
     {prototypePanel==="checks" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型交付检查</strong><small>逐项验证页面、交互与需求映射，检查状态仅记录在当前演示会话。</small></div><span>{checkedItems.length}/{checks.length} 已检查</span></div>{checks.map(item=><label className="prototype-check-row" key={item}><input type="checkbox" checked={checkedItems.includes(item)} onChange={e=>setCheckedItems(e.target.checked?[...checkedItems,item]:checkedItems.filter(x=>x!==item))}/><span>{item}</span></label>)}<button className="prototype-agent-check" onClick={()=>onAskAgent("请原型专家 Agent 按当前交付检查清单逐项检查页面、交互、异常状态和 PRD 映射，并列出未通过项。")}>让原型专家执行检查</button></div>}
+    {prototypePanel==="proposal" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型修改提案</strong><small>描述你希望 Agent 修改什么；先分析影响，再由你决定是否应用。</small></div><button onClick={()=>setPrototypePanel("preview")}>返回预览</button></div><textarea className="prototype-change-input" value={changeRequest} onChange={e=>setChangeRequest(e.target.value)} placeholder="例如：客户列表增加地区筛选，并支持与状态、负责人组合使用。"/><div className="prototype-proposal-actions"><button className="prototype-agent-check" disabled={!changeRequest.trim()} onClick={analyzeChange}>分析修改影响</button></div>{proposal && <div className="prototype-proposal-result"><div className="prototype-proposal-title"><b>影响分析结果</b><span>{proposal.status}</span></div><div className="prototype-proposal-grid"><div><small>修改目标</small><strong>{proposal.goal}</strong></div><div><small>影响级别</small><strong>{proposal.scope}</strong></div><div><small>影响页面</small><strong>{proposal.pages.join("、")}</strong></div><div><small>关联需求</small><strong>{proposal.requirements.join("、")}</strong></div></div><div className="prototype-proposal-risk"><b>风险提示</b><p>{proposal.risk}</p></div><div className="prototype-proposal-risk"><b>拟变更内容</b>{proposal.changes.map(item=><p key={item}>· {item}</p>)}</div>{proposal.status==="待确认" ? <div className="prototype-proposal-actions"><button onClick={()=>{setProposal(null);setChangeRequest("");}}>暂不应用</button><button className="prototype-agent-check" onClick={applyProposal}>确认并应用</button></div> : <p className="prototype-proposal-applied">已应用并创建新版本。请继续检查受影响页面与交互。</p>}</div>}</div>}
     <div className="prototype-frame">
       <div className="prototype-frame-bar"><div><i/><i/><i/></div><span>crm-demo.local / {page==="list"?"customers":page==="detail"?"customers/CUS-1008":"customers/edit"}</span><b>交互原型</b></div>
       <div className="crm-demo">
@@ -99,7 +126,7 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
       </div>
     </div>
     <div className="prototype-mapping"><span><CheckCircle2 size={12}/> PRD 映射</span><button onClick={()=>{setPage("list");setPrototypePanel("preview");onAskAgent("请检查 FR-001 关键词搜索，映射页面：客户列表 / 搜索区。");}}>FR-001 · 客户列表 / 搜索区</button><button onClick={()=>{setPage("list");setPrototypePanel("preview");onAskAgent("请检查 FR-002 状态筛选，映射页面：客户列表 / 筛选区。");}}>FR-002 · 客户列表 / 筛选区</button><button onClick={()=>{setPage("list");setPrototypePanel("preview");onAskAgent("请检查 FR-003 组合筛选与重置，映射页面：客户列表 / 筛选区。");}}>FR-003 · 客户列表 / 筛选区</button><button onClick={()=>{setPage("detail");setPrototypePanel("preview");onAskAgent("请检查客户详情页面的信息展示和返回路径。");}}>页面 · 客户详情</button><button onClick={()=>{setPage("form");setEditing(false);setPrototypePanel("preview");onAskAgent("请检查新建客户表单的字段、校验和保存反馈。");}}>页面 · 新建客户</button></div>
-    <div className="prototype-note"><Sparkles size={14}/> 当前为本地可交互原型。搜索、筛选、详情、新建与编辑均使用 Mock 数据；修改通过 Agent 对话继续迭代。</div>
+    <div className="prototype-note"><Sparkles size={14}/> 当前为本地可交互原型。搜索、筛选、详情、新建与编辑均使用 Mock 数据；{appliedChange ? `最近应用的修改提案：${appliedChange}。` : "可通过“提出修改”体验影响分析与人工确认流程。"} 当前提案分析为前端规则模拟，尚未调用真实 Agent。</div>
   </div>;
 }
 
