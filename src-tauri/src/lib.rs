@@ -35,6 +35,12 @@ fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), 
         params![input.prd_id, input.requirement_id, input.created_at],
     ).map_err(|error| error.to_string())?;
 
+    let resolved_prd_id: String = transaction.query_row(
+        "SELECT id FROM prds WHERE requirement_id = ?1",
+        params![input.requirement_id],
+        |row| row.get(0),
+    ).map_err(|error| error.to_string())?;
+
     transaction.execute(
         "INSERT INTO prd_versions
          (id, prd_id, version_number, change_summary, status, structured_json,
@@ -42,7 +48,7 @@ fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), 
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             input.version_id,
-            input.prd_id,
+            resolved_prd_id,
             input.version_number,
             input.change_summary,
             input.status,
