@@ -163,7 +163,6 @@ function App() {
   const [confirmedUnits, setConfirmedUnits] = useState<string[]>(["FR-001"]);
   const [expandedUnit, setExpandedUnit] = useState("FR-001");
   const [prdEditMode, setPrdEditMode] = useState(false);
-  const [chat, setChat] = useState("");
   const [messages, setMessages] = useState(["我已经梳理了客户列表的核心需求。接下来可以继续补充筛选规则，或让我生成对应页面原型。"]);
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState("");
