@@ -20,6 +20,80 @@ const navItems = [
   { id: "design", label: "设计规范", icon: Layers3 }
 ];
 const GridIcon = Layers3;
+
+type CustomerStatus = "潜在客户" | "跟进中" | "已成交" | "已流失";
+type Customer = { id: string; name: string; company: string; phone: string; owner: string; status: CustomerStatus; amount: number; updated: string };
+const initialCustomers: Customer[] = [
+  { id:"CUS-1008", name:"林晓", company:"星河科技", phone:"138 0000 1008", owner:"陈经理", status:"跟进中", amount:128000, updated:"今天 10:24" },
+  { id:"CUS-1007", name:"周宁", company:"远山设计", phone:"139 0000 1007", owner:"王经理", status:"潜在客户", amount:56000, updated:"今天 09:12" },
+  { id:"CUS-1006", name:"许清", company:"知行教育", phone:"136 0000 1006", owner:"陈经理", status:"已成交", amount:216000, updated:"昨天 16:40" },
+  { id:"CUS-1005", name:"顾言", company:"木棉文化", phone:"137 0000 1005", owner:"李经理", status:"跟进中", amount:88000, updated:"昨天 14:18" },
+  { id:"CUS-1004", name:"沈禾", company:"北辰医疗", phone:"135 0000 1004", owner:"王经理", status:"已流失", amount:32000, updated:"12 月 30 日" },
+  { id:"CUS-1003", name:"唐可", company:"青禾零售", phone:"138 0000 1003", owner:"李经理", status:"潜在客户", amount:74000, updated:"12 月 29 日" }
+];
+function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => void }) {
+  const [customers, setCustomers] = useState(initialCustomers);
+  const [keyword, setKeyword] = useState("");
+  const [status, setStatus] = useState("全部状态");
+  const [owner, setOwner] = useState("全部负责人");
+  const [page, setPage] = useState<"list" | "detail" | "form">("list");
+  const [selected, setSelected] = useState<Customer>(initialCustomers[0]);
+  const [expanded, setExpanded] = useState(false);
+  const [form, setForm] = useState({ name:"", company:"", phone:"", owner:"陈经理", status:"潜在客户" as CustomerStatus, amount:"" });
+  const [editing, setEditing] = useState(false);
+  const filtered = useMemo(() => customers.filter(c =>
+    (c.name + c.company + c.phone).toLowerCase().includes(keyword.toLowerCase()) &&
+    (status === "全部状态" || c.status === status) &&
+    (owner === "全部负责人" || c.owner === owner)
+  ), [customers, keyword, status, owner]);
+  const reset = () => { setKeyword(""); setStatus("全部状态"); setOwner("全部负责人"); };
+  const openCreate = () => { setSelected(initialCustomers[0]); setForm({name:"",company:"",phone:"",owner:"陈经理",status:"潜在客户",amount:""}); setEditing(false); setPage("form"); };
+  const openEdit = () => { setForm({name:selected.name,company:selected.company,phone:selected.phone,owner:selected.owner,status:selected.status,amount:String(selected.amount)}); setEditing(true); setPage("form"); };
+  const saveCustomer = () => {
+    if (!form.name.trim() || !form.company.trim()) return;
+    if (editing) {
+      const updated = {...selected,...form,amount:Number(form.amount)||0,updated:"刚刚"};
+      setCustomers(customers.map(c=>c.id===selected.id?updated:c)); setSelected(updated);
+    } else {
+      const next = {...form,id:`CUS-${1009 + customers.length - initialCustomers.length}`,amount:Number(form.amount)||0,updated:"刚刚"};
+      setCustomers([next,...customers]); setSelected(next);
+    }
+    setPage(editing?"detail":"list");
+  };
+  const money = (n:number) => "¥" + n.toLocaleString("zh-CN");
+  return <div className={`prototype-stage ${expanded?"prototype-expanded":""}`}>
+    <div className="prototype-toolbar">
+      <div><span className="live-pill"><i/> 可交互预览</span><span>原型 v0.4 · Mock 数据</span></div>
+      <div className="prototype-toolbar-actions"><span className="prototype-page-tag">{page==="list"?"客户列表":page==="detail"?"客户详情":"编辑客户"}</span><button className="outline-btn" onClick={()=>setExpanded(!expanded)}><ArrowRight size={13}/>{expanded?"退出放大":"放大预览"}</button></div>
+    </div>
+    <div className="prototype-frame">
+      <div className="prototype-frame-bar"><div><i/><i/><i/></div><span>crm-demo.local / {page==="list"?"customers":page==="detail"?"customers/CUS-1008":"customers/edit"}</span><b>交互原型</b></div>
+      <div className="crm-demo">
+        <aside className="crm-demo-sidebar"><div className="crm-demo-brand"><span>C</span><b>客户中心</b></div><div className="crm-demo-nav active"><LayoutDashboard size={14}/>工作台</div><div className="crm-demo-nav"><FileText size={14}/>客户管理</div><div className="crm-demo-nav"><Activity size={14}/>跟进记录</div><div className="crm-demo-nav"><Settings2 size={14}/>设置</div><div className="crm-demo-profile"><span>陈</span><div><b>陈经理</b><small>销售顾问</small></div></div></aside>
+        <main className="crm-demo-main">
+          {page==="list" ? <>
+            <div className="crm-demo-heading"><div><h3>客户列表</h3><p>管理和维护您的客户信息</p></div><button className="crm-primary" onClick={openCreate}><Plus size={13}/> 新建客户</button></div>
+            <div className="crm-kpis"><div><small>客户总数</small><b>{customers.length}</b><span>全部客户</span></div><div><small>跟进中</small><b>{customers.filter(c=>c.status==="跟进中").length}</b><span>持续跟进</span></div><div><small>已成交</small><b>{customers.filter(c=>c.status==="已成交").length}</b><span>成功转化</span></div></div>
+            <div className="crm-filter-panel"><div className="crm-filter-row"><label><Search size={13}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="搜索客户名称、公司或手机号"/></label><select value={status} onChange={e=>setStatus(e.target.value)}><option>全部状态</option><option>潜在客户</option><option>跟进中</option><option>已成交</option><option>已流失</option></select><select value={owner} onChange={e=>setOwner(e.target.value)}><option>全部负责人</option><option>陈经理</option><option>王经理</option><option>李经理</option></select><button onClick={reset}>重置</button></div><small>共找到 <b>{filtered.length}</b> 位客户</small></div>
+            <div className="crm-table-wrap"><table className="crm-table"><thead><tr><th>客户信息</th><th>联系电话</th><th>负责人</th><th>客户状态</th><th>意向金额</th><th>最近更新</th></tr></thead><tbody>{filtered.map(c=><tr key={c.id} onClick={()=>{setSelected(c);setPage("detail");}}><td><b>{c.name}</b><small>{c.company}</small></td><td>{c.phone}</td><td>{c.owner}</td><td><span className={`crm-status status-${c.status}`}>{c.status}</span></td><td>{money(c.amount)}</td><td>{c.updated}</td></tr>)}</tbody></table>{filtered.length===0&&<div className="crm-empty"><Search size={20}/><b>没有找到匹配的客户</b><span>调整筛选条件，或重置后重试</span><button onClick={reset}>清空筛选条件</button></div>}</div>
+            <div className="crm-table-footer">显示 {filtered.length} 条记录 <span>数据为本地 Mock 演示</span></div>
+          </> : page==="detail" ? <>
+            <div className="crm-detail-top"><button onClick={()=>setPage("list")}>← 返回客户列表</button><button className="crm-primary" onClick={openEdit}>编辑客户</button></div>
+            <div className="crm-customer-hero"><span>{selected.name.slice(0,1)}</span><div><h3>{selected.name}</h3><p>{selected.company} · {selected.id}</p></div><i className={`crm-status status-${selected.status}`}>{selected.status}</i></div>
+            <div className="crm-detail-card"><h4>基础信息</h4><div className="crm-detail-grid"><div><small>联系电话</small><b>{selected.phone}</b></div><div><small>客户负责人</small><b>{selected.owner}</b></div><div><small>意向金额</small><b>{money(selected.amount)}</b></div><div><small>最近更新</small><b>{selected.updated}</b></div></div></div>
+            <div className="crm-detail-card"><h4>跟进概况</h4><p>已建立初步联系，正在了解客户的业务场景与具体需求。</p><div className="crm-timeline"><i/>最近一次跟进 · 今天 10:24</div></div>
+          </> : <>
+            <div className="crm-detail-top"><button onClick={()=>setPage(editing?"detail":"list")}>← 取消并返回</button><b>{editing?"编辑客户":"新建客户"}</b></div>
+            <div className="crm-form-card"><h3>{editing?"更新客户资料":"创建客户档案"}</h3><p>填写客户基础信息，保存后立即更新客户列表。</p><div className="crm-form-grid"><label>客户姓名<input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="请输入客户姓名"/></label><label>所属公司<input value={form.company} onChange={e=>setForm({...form,company:e.target.value})} placeholder="请输入公司名称"/></label><label>联系电话<input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} placeholder="请输入手机号"/></label><label>负责人<select value={form.owner} onChange={e=>setForm({...form,owner:e.target.value})}><option>陈经理</option><option>王经理</option><option>李经理</option></select></label><label>客户状态<select value={form.status} onChange={e=>setForm({...form,status:e.target.value as CustomerStatus})}><option>潜在客户</option><option>跟进中</option><option>已成交</option><option>已流失</option></select></label><label>意向金额<input type="number" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} placeholder="请输入金额"/></label></div><div className="crm-form-actions"><button onClick={()=>setPage(editing?"detail":"list")}>取消</button><button className="crm-primary" disabled={!form.name.trim()||!form.company.trim()} onClick={saveCustomer}>保存客户</button></div></div>
+          </>}
+        </main>
+      </div>
+    </div>
+    <div className="prototype-mapping"><span><CheckCircle2 size={12}/> PRD 映射</span><button onClick={()=>onAskAgent("请原型专家 Agent 检查 FR-001 关键词搜索在客户列表中的交互与空结果状态。")}>FR-001 搜索</button><button onClick={()=>onAskAgent("请原型专家 Agent 检查 FR-002 状态筛选是否与 PRD 单选规则一致。")}>FR-002 状态筛选</button><button onClick={()=>onAskAgent("请原型专家 Agent 检查 FR-003 组合筛选、负责人条件和重置行为。")}>FR-003 组合筛选</button></div>
+    <div className="prototype-note"><Sparkles size={14}/> 当前为本地可交互原型。搜索、筛选、详情、新建与编辑均使用 Mock 数据；修改通过 Agent 对话继续迭代。</div>
+  </div>;
+}
+
 function App() {
   const [activeNav, setActiveNav] = useState("requirements");
   const [requirements, setRequirements] = useState(initialRequirements);
@@ -117,17 +191,9 @@ function App() {
               : prdView==="gaps" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>需求缺口与待确认项</h2><p>区分阻塞项、待确认项和建议完善项，不用单一完整度分数代替判断。</p></div></div><div className="gap-item gap-block"><span>阻塞项</span><div><strong>无</strong><p>当前没有阻止 PRD 继续推进的关键缺失信息。</p></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>客户状态是否允许多选？</strong><p>当前筛选规则按单选设计，需要确认是否支持同时选择多个状态。</p><button onClick={()=>setMessages([...messages,"请帮我分析客户状态筛选采用单选还是多选更合理，并列出影响。"])}>交给 Agent 分析</button></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>默认排序规则</strong><p>未明确首次进入列表时的默认排序字段与方向。</p><button onClick={()=>setMessages([...messages,"请分析客户列表默认排序规则，并提出建议供我确认。"])}>交给 Agent 分析</button></div></div><div className="gap-item gap-suggest"><span>建议完善</span><div><strong>空结果与异常反馈</strong><p>建议补充网络异常、无匹配结果和权限不足时的反馈规则。</p></div></div></div>
               : <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>PRD 版本记录</h2><p>确认后的版本作为基线，后续修改保留差异，不静默覆盖。</p></div><button className="outline-btn" onClick={()=>setMessages([...messages,"请产品 Agent 总结当前 PRD 相对上一版本的变化。"])}>分析版本差异</button></div>{[{v:"v0.3",name:"需求单元拆解与验收标准补充",time:"今天 14:32",status:"当前草稿"},{v:"v0.2",name:"补充组合筛选规则",time:"昨天 17:10",status:"已确认基线"},{v:"v0.1",name:"初始需求描述",time:"12 月 28 日 10:05",status:"历史版本"}].map((v,i)=><div className="version-row" key={v.v}><div className="version-dot">{i===0?<Clock3 size={13}/>:<Check size={13}/>}</div><div><strong>{v.v} · {v.name}</strong><p>{v.time} · {v.status}</p></div><button onClick={()=>setMessages([...messages,`请展示 PRD ${v.v} 与当前草稿的差异。`])}>查看差异</button></div>)}</div>}
             </div> : <div className="prototype-content">
-              <div className="prototype-toolbar"><div><span className="live-pill"><i/> 可预览</span><span>原型 v0.3</span></div><button className="outline-btn"><ArrowRight size={14}/> 打开预览</button></div>
-              <div className="prototype-preview"><div className="mock-browser"><div className="browser-bar"><span/><span/><span/><div>客户管理系统 / 客户列表</div></div><div className="mock-app"><div className="mock-sidebar"><b>CRM</b><i/><i/><i/><i/></div><div className="mock-main"><div className="mock-title">客户列表</div><div className="mock-subtitle">管理和维护您的客户信息</div><div className="mock-metrics"><span/><span/><span/></div><div className="mock-search"/><div className="mock-table"><div/><div/><div/><div/></div></div></div></div></div>
-              <div className="prototype-note"><Sparkles size={15}/> 原型预览为当前需求的演示占位，真实页面由原型专家 Agent 生成。</div>
+              <PrototypeWorkspace onAskAgent={(prompt) => setMessages([...messages, prompt])} />
             </div>}
-            <div className="agent-panel">
-              <div className="agent-head"><div className="agent-avatar"><Sparkles size={16}/></div><div><strong>产品 Agent</strong><span>需求专家 · 随时协作</span></div><button className="agent-model" onClick={()=>setShowAgentMenu(!showAgentMenu)}>产品专家 <ChevronDown size={13}/></button></div>
-              {showAgentMenu && <div className="agent-menu"><button onClick={()=>setShowAgentMenu(false)}><Bot size={14}/> 产品 Agent <Check size={13}/></button><button onClick={()=>{setShowAgentMenu(false);setMessages([...messages,"设计师 Agent 已切换（界面演示，尚未接入真实 Agent）。"]);}}><Layers3 size={14}/> 设计师 Agent</button><button onClick={()=>{setShowAgentMenu(false);setMessages([...messages,"原型专家 Agent 已切换（界面演示，尚未接入真实 Agent）。"]);}}><WandSparkles size={14}/> 原型专家 Agent</button></div>}
-              <div className="chat-messages">{messages.slice(-3).map((m,i)=><div key={i} className={i===messages.length-1 && messages.length>1?"chat-user":"chat-assistant"}>{i===0 && <span className="chat-spark"><Sparkles size={12}/></span>}{m}</div>)}</div>
-              <div className="chat-composer"><textarea value={chat} onChange={e=>setChat(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}}} placeholder="描述你想调整的需求，或向 Agent 提问..." rows={2}/><div className="composer-footer"><div><button title="添加上下文"><Plus size={15}/></button><span><Zap size={12}/> Agent 自动理解上下文</span></div><button className="send-btn" onClick={sendMessage} disabled={!chat.trim()}><Send size={14}/></button></div></div>
-              <div className="agent-disclaimer">AI 生成内容需要你确认后才会成为正式需求</div>
-            </div>
+
           </section>
         </div> : activeNav === "design" ? <div className="simple-page design-page">
           <div className="page-heading"><div><div className="eyebrow">PROJECT FOUNDATION <span>·</span> 02</div><h1>设计规范</h1><p>沉淀项目唯一的设计语言，让每个需求的 PRD 与原型遵循同一套规则。</p></div><button className="primary-btn" onClick={()=>setShowImport(true)}><Upload size={15}/> 导入设计资料</button></div>
