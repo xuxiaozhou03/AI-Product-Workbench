@@ -1,6 +1,7 @@
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_sql::{Migration, MigrationKind};
@@ -267,14 +268,14 @@ fn cleanup_temporary_assets(app: AppHandle) -> Result<u64, String> {
 }
 
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BackupAsset {
     relative_path: String,
     contents: Vec<u8>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WorkspaceBackup {
     format: String,
@@ -329,6 +330,116 @@ fn export_workspace_backup(app: AppHandle) -> Result<WorkspaceBackup, String> {
     })
 }
 
+
+#[tauri::command]
+fn stage_workspace_restore(app: AppHandle, backup: WorkspaceBackup) -> Result<String, String> {
+    if backup.format != "ai-product-workbench-backup-v1" {
+        return Err("不支持的备份格式或版本".to_string());
+    }
+    if backup.database.is_empty() {
+        return Err("备份中缺少 SQLite 数据库".to_string());
+    }
+
+    let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&app_data).map_err(|error| error.to_string())?;
+    let staging = app_data.join("restore-staging-tmp");
+    let pending = app_data.join("restore-pending");
+    if staging.exists() { std::fs::remove_dir_all(&staging).map_err(|error| error.to_string())?; }
+    std::fs::create_dir_all(staging.join("assets")).map_err(|error| error.to_string())?;
+
+    let staged_database = staging.join("workbench.db");
+    std::fs::write(&staged_database, &backup.database).map_err(|error| error.to_string())?;
+    {
+        let connection = Connection::open_with_flags(
+            &staged_database,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        ).map_err(|error| format!("备份数据库无法打开：{error}"))?;
+        let integrity: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .map_err(|error| error.to_string())?;
+        if integrity != "ok" {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(format!("备份数据库完整性检查失败：{integrity}"));
+        }
+        for required_table in ["app_metadata", "projects", "requirements"] {
+            let exists: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                params![required_table],
+                |row| row.get(0),
+            ).map_err(|error| error.to_string())?;
+            if exists != 1 {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(format!("备份数据库缺少必要的数据表：{required_table}"));
+            }
+        }
+    }
+
+    let mut seen = HashSet::new();
+    for asset in &backup.assets {
+        let relative = Path::new(&asset.relative_path);
+        if asset.relative_path.is_empty()
+            || asset.relative_path.contains('\\0')
+            || asset.relative_path.contains('\\\\')
+            || relative.components().any(|component| !matches!(component, Component::Normal(_)))
+            || !seen.insert(asset.relative_path.clone())
+        {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(format!("备份包含不安全或重复的资产路径：{}", asset.relative_path));
+        }
+        let destination = staging.join("assets").join(relative);
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        std::fs::write(destination, &asset.contents).map_err(|error| error.to_string())?;
+    }
+
+    if pending.exists() { std::fs::remove_dir_all(&pending).map_err(|error| error.to_string())?; }
+    std::fs::rename(&staging, &pending).map_err(|error| error.to_string())?;
+    Ok(format!("备份校验通过，已暂存 {} 个文件资产。请完全退出并重新启动应用以应用恢复。", backup.assets.len()))
+}
+
+fn apply_pending_workspace_restore(app: &AppHandle) -> Result<(), String> {
+    let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let pending = app_data.join("restore-pending");
+    if !pending.exists() { return Ok(()); }
+
+    let db_path = database_path(app)?;
+    let assets_path = app_data.join("assets");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?.as_secs();
+    let previous = app_data.join(format!("restore-previous-{now}"));
+    std::fs::create_dir_all(&previous).map_err(|error| error.to_string())?;
+
+    let old_db = db_path.exists();
+    let old_assets = assets_path.exists();
+    if old_db { std::fs::rename(&db_path, previous.join("workbench.db")).map_err(|error| error.to_string())?; }
+    if old_assets {
+        if let Err(error) = std::fs::rename(&assets_path, previous.join("assets")) {
+            if old_db { let _ = std::fs::rename(previous.join("workbench.db"), &db_path); }
+            return Err(error.to_string());
+        }
+    }
+
+    let new_db = pending.join("workbench.db");
+    let new_assets = pending.join("assets");
+    let db_applied = match std::fs::rename(&new_db, &db_path) {
+        Ok(()) => true,
+        Err(error) => {
+            if old_assets { let _ = std::fs::rename(previous.join("assets"), &assets_path); }
+            if old_db { let _ = std::fs::rename(previous.join("workbench.db"), &db_path); }
+            return Err(format!("应用备份数据库失败，已尝试回滚：{error}"));
+        }
+    };
+    if let Err(error) = std::fs::rename(&new_assets, &assets_path) {
+        if db_applied { let _ = std::fs::remove_file(&db_path); }
+        if old_assets { let _ = std::fs::rename(previous.join("assets"), &assets_path); }
+        if old_db { let _ = std::fs::rename(previous.join("workbench.db"), &db_path); }
+        return Err(format!("应用备份文件资产失败，已尝试回滚：{error}"));
+    }
+
+    std::fs::remove_dir_all(&pending).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let migrations = vec![Migration {
@@ -354,6 +465,11 @@ pub fn run() {
                 .add_migrations("sqlite:workbench.db", migrations)
                 .build(),
         )
+        .setup(|app| {
+            apply_pending_workspace_restore(app.handle())
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             save_current_project,
             append_prd_version,
