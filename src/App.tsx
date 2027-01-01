@@ -637,6 +637,41 @@ function App() {
     return () => { active = false; };
   }, [messages, activeConversationId, conversationReady, persistedMessageCount]);
 
+  const restorePRDVersion = async (source: PRDVersion) => {
+    if (!projectId || !selectedId || prdSaving) return;
+    try {
+      setPrdSaving(true);
+      const requirement = await sqliteWorkspaceRepository.getRequirementByKey(projectId, selectedId);
+      if (!requirement) throw new Error("找不到当前需求记录");
+      const existing = await sqliteWorkspaceRepository.getPRDByRequirement(requirement.id);
+      if (!existing) throw new Error("当前需求尚未初始化 PRD");
+      const now = new Date().toISOString();
+      const restoredDocument = { ...source.structuredContent, updatedAt: now };
+      const version: PRDVersion = {
+        id: crypto.randomUUID(), prdId: existing.id, versionNumber: 0,
+        changeSummary: `从 v${source.versionNumber} 恢复`, status: "draft",
+        structuredContent: restoredDocument, markdownContent: renderPRDMarkdown(restoredDocument),
+        createdAt: now, createdBy: "user", restoreFromVersionId: source.id,
+      };
+      const assignedVersion = await sqliteWorkspaceRepository.appendPRDVersion(requirement.id, existing.id, version);
+      const savedVersion = { ...version, versionNumber: assignedVersion };
+      setPrdDocument(restoredDocument);
+      setPrdSummary(restoredDocument.summary);
+      setPrdVersions((current) => [savedVersion, ...current]);
+      setPrdBaseVersionId(version.id);
+      setPrdEditMode(false);
+      setPrdView("document");
+      setPersistenceStatus("saved");
+      setPersistenceError("");
+      setMessages((current) => [...current, `已将 PRD v${source.versionNumber} 恢复为新版本 v${assignedVersion}，原历史版本未被覆盖。`]);
+    } catch (error) {
+      setPersistenceStatus("error");
+      setPersistenceError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPrdSaving(false);
+    }
+  };
+
   const saveDesignSystem = async (nextStatus: "待整理" | "待确认" | "已确认" = designStatus) => {
     if (!projectId) return;
     try {
@@ -861,7 +896,7 @@ function App() {
                 </div>
               )
               : prdView==="gaps" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>需求缺口与待确认项</h2><p>区分阻塞项、待确认项和建议完善项，不用单一完整度分数代替判断。</p></div></div><div className="gap-item gap-block"><span>阻塞项</span><div><strong>无</strong><p>当前没有阻止 PRD 继续推进的关键缺失信息。</p></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>客户状态是否允许多选？</strong><p>当前筛选规则按单选设计，需要确认是否支持同时选择多个状态。</p><button onClick={()=>void queueAgentTask("分析客户状态筛选采用单选还是多选更合理，并列出影响。","product","analyze_open_question")}>交给 Agent 分析</button></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>默认排序规则</strong><p>未明确首次进入列表时的默认排序字段与方向。</p><button onClick={()=>void queueAgentTask("分析客户列表默认排序规则，并提出建议供我确认。","product","analyze_open_question")}>交给 Agent 分析</button></div></div><div className="gap-item gap-suggest"><span>建议完善</span><div><strong>空结果与异常反馈</strong><p>建议补充网络异常、无匹配结果和权限不足时的反馈规则。</p></div></div></div>
-              : <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>PRD 版本记录</h2><p>确认后的版本作为基线，后续修改保留差异，不静默覆盖。</p></div><button className="outline-btn" onClick={()=>setMessages((current) => [...current,"请产品 Agent 总结当前 PRD 相对上一版本的变化。"])}>分析版本差异</button></div>{prdVersions.map((version,index)=><div className="version-row" key={version.id}><div className="version-dot">{index===0?<Clock3 size={13}/>:<Check size={13}/>}</div><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button onClick={()=>{setPrdDocument(version.structuredContent);setPrdSummary(version.structuredContent.summary);setPrdBaseVersionId(version.id);setMessages((current) => [...current,`已查看 PRD v${version.versionNumber}。恢复历史版本应另建版本，不覆盖历史记录。`]);}}>查看内容</button></div>)}</div>}
+              : <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>PRD 版本记录</h2><p>确认后的版本作为基线，后续修改保留差异，不静默覆盖。</p></div><button className="outline-btn" onClick={()=>setMessages((current) => [...current,"请产品 Agent 总结当前 PRD 相对上一版本的变化。"])}>分析版本差异</button></div>{prdVersions.map((version,index)=><div className="version-row" key={version.id}><div className="version-dot">{index===0?<Clock3 size={13}/>:<Check size={13}/>}</div><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button onClick={()=>{setPrdDocument(version.structuredContent);setPrdSummary(version.structuredContent.summary);setPrdBaseVersionId(version.id);setPrdView("document");}}>查看内容</button><button disabled={prdSaving} onClick={()=>void restorePRDVersion(version)}>恢复为新版本</button></div>)}</div>}
             </div> : <div className="prototype-content">
               <PrototypeWorkspace requirementId={requirementDbIds[selectedId] ?? null} onAskAgent={(prompt) => void queueAgentTask(prompt, "prototype", "prototype_change_request")} />
             </div>}
