@@ -62,6 +62,7 @@ export class SQLiteWorkspaceRepository {
   }
 
   async createProject(project: Project): Promise<void> {
+    await getDatabase();
     await invoke("save_current_project", { project });
   }
 
