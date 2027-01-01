@@ -68,7 +68,7 @@ fn save_current_project(app: AppHandle, project: ProjectInput) -> Result<(), Str
 fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<i64, String> {
     let mut connection = Connection::open(database_path(&app)?).map_err(|error| error.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|error| error.to_string())?;
-    let transaction = connection.transaction().map_err(|error| error.to_string())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|error| error.to_string())?;
     transaction.execute(
         "INSERT INTO prds (id, requirement_id, current_version_id, created_at, updated_at)
          VALUES (?1, ?2, NULL, ?3, ?3)
@@ -123,9 +123,6 @@ fn json_string(value: &serde_json::Value, key: &str) -> Result<String, String> {
 }
 fn json_optional_string(value: &serde_json::Value, key: &str) -> Option<String> {
     value.get(key).and_then(|v| v.as_str()).map(str::to_owned)
-}
-fn json_number(value: &serde_json::Value, key: &str) -> Result<i64, String> {
-    value.get(key).and_then(|v| v.as_i64()).ok_or_else(|| format!("版本字段缺失或类型错误：{key}"))
 }
 
 #[tauri::command]
