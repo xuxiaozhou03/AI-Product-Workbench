@@ -8,7 +8,7 @@
 
 仓库已有主要工作区界面和本地交互演示，包括项目概览、需求管理、设计规范、PRD 工作区、需求单元、原型预览、Mock 数据、修改提案和版本快照。
 
-当前 UI 仍有部分演示状态。已落地 SQLite v1/v2 migrations、项目/需求 Repository、PRD 版本原子追加与读取、文件资产读写和 SHA-256 校验；项目初始化、需求列表加载和新建需求已接入 SQLite。PRD 编辑器仍待进一步抽离；需求单元、对话消息和 AgentRun 已新增 SQLite Repository adapters（尚未接入对应 UI）；设计规范、技术配置和原型版本已具备 SQLite Repository 读取接口；父记录可按项目/需求幂等初始化，三个版本追加路径已改为 Rust rusqlite transaction 原子写入（版本行与 current_version_id 同事务提交）。调用方仍需先调用 ensureForProject / ensureForRequirement，再追加版本；当前尚未接入 UI。重启恢复测试、真实 Agent、原型沙箱和自动化质量检查尚未接入。界面上的“Agent 分析”目前不能视为真实模型执行。
+当前 UI 仍有部分演示状态。已落地 SQLite v1/v2 migrations、项目/需求 Repository、PRD 版本原子追加与读取、文件资产读写和 SHA-256 校验；项目初始化、需求列表加载、新建需求及 PRD 版本编辑已接入 SQLite。设计规范已接入 UI：启动时恢复当前版本，保存时追加不可变版本；技术配置与原型版本虽已有 Repository adapters，但尚未接入 UI。需求单元、对话消息和 AgentRun 也已有 SQLite adapters，尚未接入对应 UI。三个版本追加路径已改为 Rust rusqlite transaction 原子写入（版本行与 current_version_id 同事务提交）；调用方需先幂等初始化父记录，再追加版本。版本号仍由调用方计算，尚未实现事务内自动分配与并发重试。重启恢复测试、真实 Agent、原型沙箱和自动化质量检查尚未接入。界面上的“Agent 分析”目前不能视为真实模型执行。
 
 ## 迭代顺序
 
@@ -132,4 +132,4 @@
 
 ## 下一步建议
 
-继续完成 I-1：将 PRD 文档与版本历史、需求单元、设计规范和对话状态迁移到 Repository；随后实现项目备份/恢复，并增加桌面端重启恢复与迁移失败测试。真实 Agent 暂不提前接入。
+继续完成 I-1：先接入技术配置和原型版本的真实 UI 持久化，再将需求单元、对话消息和 AgentRun 接入 Repository；补齐版本号并发安全分配、项目备份/恢复，以及桌面端重启恢复与迁移失败测试。真实 Agent 暂不提前接入。
