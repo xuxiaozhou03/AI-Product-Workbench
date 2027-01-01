@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { transitionAgentRun } from "./domain/agent-run-lifecycle";
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentRun, Conversation, ConversationMessage, DesignSystemVersion, PRDVersion, PrototypeVersion, TechConfigVersion, Project, Requirement as DomainRequirement, RequirementUnit } from "./domain/model";
 import type { PRDDocument } from "./domain/prd-document";
@@ -536,7 +537,12 @@ function App() {
 
   const cancelQueuedAgentRun = async (run: AgentRun) => {
     if (run.status !== "queued") return;
-    const cancelled: AgentRun = { ...run, status: "cancelled", finishedAt: new Date().toISOString() };
+    let cancelled: AgentRun;
+    try {
+      cancelled = transitionAgentRun(run, "cancelled", new Date().toISOString());
+    } catch {
+      return;
+    }
     try {
       await sqliteAgentRunRepository.update(cancelled);
       setAgentRuns((current) => current.map((item) => item.id === run.id ? cancelled : item));
