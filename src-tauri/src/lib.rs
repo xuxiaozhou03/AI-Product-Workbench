@@ -469,19 +469,37 @@ fn write_restore_journal(app_data: &Path, journal: &RestoreJournal) -> Result<()
     let path = app_data.join("restore-journal.json");
     let temporary = app_data.join("restore-journal.tmp");
     let bytes = serde_json::to_vec(journal).map_err(|error| error.to_string())?;
+    // Keep the fully-written temporary journal as a recovery source while replacing
+    // the primary file. Removing the old file first is required on Windows.
     std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|error| format!("替换恢复日志失败：{error}"))?;
+    }
     std::fs::rename(&temporary, &path).map_err(|error| error.to_string())
 }
 
 fn recover_interrupted_workspace_restore(app_data: &Path, db_path: &Path, assets_path: &Path) -> Result<bool, String> {
     let journal_path = app_data.join("restore-journal.json");
-    if !journal_path.exists() { return Ok(false); }
-    let bytes = std::fs::read(&journal_path).map_err(|error| error.to_string())?;
+    let temporary_path = app_data.join("restore-journal.tmp");
+    // If the process stopped between removing the old primary and renaming the
+    // fully-written replacement, the temporary file is the authoritative journal.
+    let source_path = if journal_path.exists() {
+        &journal_path
+    } else if temporary_path.exists() {
+        &temporary_path
+    } else {
+        return Ok(false);
+    };
+    let bytes = std::fs::read(source_path).map_err(|error| error.to_string())?;
     let journal: RestoreJournal = serde_json::from_slice(&bytes)
         .map_err(|error| format!("恢复日志损坏，已停止自动切换数据：{error}"))?;
+    if journal.state != "applying" && journal.state != "applied" {
+        return Err(format!("恢复日志状态无效，已停止自动切换数据：{}", journal.state));
+    }
     if journal.state == "applied" {
         let _ = std::fs::remove_dir_all(app_data.join("restore-pending"));
-        std::fs::remove_file(&journal_path).map_err(|error| error.to_string())?;
+        if journal_path.exists() { std::fs::remove_file(&journal_path).map_err(|error| error.to_string())?; }
+        if temporary_path.exists() { std::fs::remove_file(&temporary_path).map_err(|error| error.to_string())?; }
         return Ok(true);
     }
     let previous_name = Path::new(&journal.previous_dir);
@@ -536,7 +554,8 @@ fn recover_interrupted_workspace_restore(app_data: &Path, db_path: &Path, assets
     if !failures.is_empty() {
         return Err(failures.join("；"));
     }
-    std::fs::remove_file(&journal_path).map_err(|error| error.to_string())?;
+    if journal_path.exists() { std::fs::remove_file(&journal_path).map_err(|error| error.to_string())?; }
+    if temporary_path.exists() { std::fs::remove_file(&temporary_path).map_err(|error| error.to_string())?; }
     Ok(true)
 }
 
@@ -746,6 +765,53 @@ mod tests {
         assert!(recover_interrupted_workspace_restore(&root, &root.join("workbench.db"), &root.join("assets")).unwrap());
         assert_eq!(std::fs::read(root.join("workbench.db")).unwrap(), b"new-db");
         assert!(!root.join("restore-pending").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restore_journal_rejects_unknown_states_without_touching_data() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("workbench-invalid-journal-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("workbench.db");
+        let assets_path = root.join("assets");
+        std::fs::write(&db_path, b"keep-db").unwrap();
+        let journal = RestoreJournal {
+            previous_dir: "../outside".to_string(),
+            old_db: true,
+            old_assets: true,
+            state: "unknown".to_string(),
+        };
+        std::fs::write(root.join("restore-journal.json"), serde_json::to_vec(&journal).unwrap()).unwrap();
+
+        let error = recover_interrupted_workspace_restore(&root, &db_path, &assets_path).unwrap_err();
+        assert!(error.contains("状态无效"));
+        assert_eq!(std::fs::read(&db_path).unwrap(), b"keep-db");
+        assert!(root.join("restore-journal.json").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restore_journal_recovers_from_temporary_file_after_primary_removal() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("workbench-temp-journal-{}-{nonce}", std::process::id()));
+        let previous = root.join("restore-previous-test");
+        let db_path = root.join("workbench.db");
+        let assets_path = root.join("assets");
+        std::fs::create_dir_all(&previous).unwrap();
+        std::fs::write(previous.join("workbench.db"), b"old-db").unwrap();
+        std::fs::write(&db_path, b"new-db").unwrap();
+        let journal = RestoreJournal {
+            previous_dir: "restore-previous-test".to_string(),
+            old_db: true,
+            old_assets: false,
+            state: "applying".to_string(),
+        };
+        std::fs::write(root.join("restore-journal.tmp"), serde_json::to_vec(&journal).unwrap()).unwrap();
+
+        assert!(recover_interrupted_workspace_restore(&root, &db_path, &assets_path).unwrap());
+        assert_eq!(std::fs::read(&db_path).unwrap(), b"old-db");
+        assert!(!root.join("restore-journal.tmp").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 
