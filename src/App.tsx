@@ -100,7 +100,7 @@ function PrototypeWorkspace({ onAskAgent, requirementId }: { onAskAgent: (prompt
     return () => { active = false; };
   }, [requirementId]);
   const saveSnapshot = async (data: Customer[] = customers, regionEnabled: boolean = regionFilterEnabled, note = "保存当前原型快照") => {
-    if (!requirementId) return;
+    if (!requirementId) return false;
     try {
       setPrototypePersistence("loading");
       const parent = prototypeParentId
@@ -124,18 +124,21 @@ function PrototypeWorkspace({ onAskAgent, requirementId }: { onAskAgent: (prompt
       setSnapshots((current) => [{ id: versionId, version: "v0." + next, note, time: "刚刚", data, regionFilterEnabled: regionEnabled }, ...current]);
       setPrototypePersistence("ready");
       setPrototypePanel("versions");
+      return true;
     } catch (error) {
       setPrototypePersistence("error");
       setPrototypePersistenceError(error instanceof Error ? error.message : String(error));
+      return false;
     }
   };
   const restoreSnapshot = async (snapshot: PrototypeSnapshot) => {
+    const saved = await saveSnapshot(snapshot.data, snapshot.regionFilterEnabled, "从 " + snapshot.version + " 恢复");
+    if (!saved) return;
     setCustomers(snapshot.data);
     setRegionFilterEnabled(snapshot.regionFilterEnabled);
     setRegion("全部地区");
     setPrototypePanel("preview");
     setPage("list");
-    await saveSnapshot(snapshot.data, snapshot.regionFilterEnabled, "从 " + snapshot.version + " 恢复");
   };
   const filtered = useMemo(() => customers.filter(c =>
     (c.name + c.company + c.phone).toLowerCase().includes(keyword.toLowerCase()) &&
@@ -171,13 +174,15 @@ function PrototypeWorkspace({ onAskAgent, requirementId }: { onAskAgent: (prompt
   };
   const applyProposal = async () => {
     if (!proposal || proposal.status !== "待确认" || !proposal.patch) return;
-    await saveSnapshot(customers, regionFilterEnabled, "应用修改前自动保存");
+    const baselineSaved = await saveSnapshot(customers, regionFilterEnabled, "应用修改前自动保存");
+    if (!baselineSaved) return;
 
     if (proposal.patch.operation === "enable_region_filter") {
+      const proposedSaved = await saveSnapshot(customers, true, "应用修改提案：" + proposal.goal);
+      if (!proposedSaved) return;
       setRegionFilterEnabled(true);
       setChecks(current => current.includes("地区筛选可用") ? current : [...current,"地区筛选可用"]);
     }
-    await saveSnapshot(customers, true, "应用修改提案：" + proposal.goal);
     setAppliedChange(proposal.goal);
     setProposal({...proposal,status:"已应用"});
     setPrototypePanel("preview");
