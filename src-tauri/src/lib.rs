@@ -168,6 +168,11 @@ pub fn run() {
         description: "create_initial_workspace_schema",
         sql: include_str!("../migrations/001_initial.sql"),
         kind: MigrationKind::Up,
+    }, Migration {
+        version: 2,
+        description: "create_asset_file_index",
+        sql: include_str!("../migrations/002_asset_files.sql"),
+        kind: MigrationKind::Up,
     }];
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
