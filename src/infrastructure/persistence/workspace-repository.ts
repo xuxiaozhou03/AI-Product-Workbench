@@ -66,6 +66,37 @@ export class SQLiteWorkspaceRepository {
     await invoke("save_current_project", { project });
   }
 
+  async listRequirements(projectId: string): Promise<Requirement[]> {
+    const database = await getDatabase();
+    const rows = await database.select<RequirementRow[]>(
+      "SELECT * FROM requirements WHERE project_id = $1 ORDER BY updated_at DESC",
+      [projectId],
+    );
+    return rows.map(mapRequirement);
+  }
+
+  async createRequirement(requirement: Requirement): Promise<void> {
+    const database = await getDatabase();
+    await database.execute(
+      `INSERT INTO requirements
+        (id, project_id, requirement_key, title, description, status,
+         current_prd_version_id, current_prototype_version_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
+        requirement.id,
+        requirement.projectId,
+        requirement.key,
+        requirement.title,
+        requirement.description,
+        requirement.status,
+        requirement.currentPrdVersionId ?? null,
+        requirement.currentPrototypeVersionId ?? null,
+        requirement.createdAt,
+        requirement.updatedAt,
+      ],
+    );
+  }
+
   async getRequirementByKey(projectId: string, key: string): Promise<Requirement | null> {
     const database = await getDatabase();
     const rows = await database.select<RequirementRow[]>(
@@ -116,6 +147,29 @@ export class SQLiteWorkspaceRepository {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     } : null;
+  }
+
+  async appendPRDVersion(
+    requirementId: string,
+    prdId: string,
+    version: PRDVersion,
+  ): Promise<void> {
+    await getDatabase();
+    await invoke("append_prd_version", {
+      input: {
+        requirementId,
+        prdId,
+        versionId: version.id,
+        versionNumber: version.versionNumber,
+        changeSummary: version.changeSummary,
+        status: version.status,
+        structuredJson: JSON.stringify(version.structuredContent),
+        markdownContent: version.markdownContent,
+        createdAt: version.createdAt,
+        createdBy: version.createdBy,
+        restoreFromVersionId: version.restoreFromVersionId ?? null,
+      },
+    });
   }
 
   async listPRDVersions(prdId: string): Promise<PRDVersion[]> {
