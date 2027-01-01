@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { Project, Requirement as DomainRequirement } from "./domain/model";
+import { sqliteWorkspaceRepository } from "./infrastructure/persistence/workspace-repository";
 import {
   Activity, ArrowRight, Bell, Bot, Check, CheckCheck, ChevronDown, ChevronRight,
   Command, FileText, FolderKanban, Layers3, LayoutDashboard, MessageSquare,
@@ -141,6 +143,9 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
 }
 
 function App() {
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [persistenceStatus, setPersistenceStatus] = useState<"loading" | "saved" | "saving" | "error">("loading");
+  const [persistenceError, setPersistenceError] = useState("");
   const [activeNav, setActiveNav] = useState("requirements");
   const [requirements, setRequirements] = useState(initialRequirements);
   const [selectedId, setSelectedId] = useState("REQ-024");
@@ -163,13 +168,96 @@ function App() {
   const [sourceType, setSourceType] = useState<"file" | "url" | "library">("file");
   const [sources, setSources] = useState(["品牌视觉规范.pdf", "现有 Web 组件库"]);
   const [confirmedSpecs, setConfirmedSpecs] = useState<string[]>(["color-primary", "radius-card"]);
+  useEffect(() => {
+    let active = true;
+    const initialize = async () => {
+      try {
+        setPersistenceStatus("loading");
+        let project = await sqliteWorkspaceRepository.getCurrentProject();
+        if (!project) {
+          const now = new Date().toISOString();
+          const created: Project = {
+            id: crypto.randomUUID(),
+            name: "客户管理系统",
+            description: "工作台首次启动时创建的示例项目",
+            createdAt: now,
+            updatedAt: now,
+          };
+          await sqliteWorkspaceRepository.createProject(created);
+          project = created;
+        }
+        let records = await sqliteWorkspaceRepository.listRequirements(project.id);
+        if (records.length === 0) {
+          const now = new Date().toISOString();
+          const seeded: DomainRequirement[] = initialRequirements.map((item) => ({
+            id: crypto.randomUUID(),
+            projectId: project!.id,
+            key: item.id,
+            title: item.title,
+            description: item.desc,
+            status: item.status === "已完成" ? "completed" : item.status === "待确认" ? "pending_confirmation" : "in_progress",
+            createdAt: now,
+            updatedAt: now,
+          }));
+          for (const requirement of seeded) {
+            await sqliteWorkspaceRepository.createRequirement(requirement);
+          }
+          records = seeded;
+        }
+        if (!active) return;
+        setProjectId(project.id);
+        setRequirements(records.map((item) => ({
+          id: item.key,
+          title: item.title,
+          desc: item.description,
+          status: item.status === "completed" ? "已完成" : item.status === "pending_confirmation" ? "待确认" : item.status === "archived" ? "已完成" : "进行中",
+          updated: new Date(item.updatedAt).toLocaleDateString("zh-CN"),
+          owner: "产品经理",
+        })));
+        setSelectedId((current) => records.some((item) => item.key === current) ? current : records[0]?.key ?? "");
+        setPersistenceStatus("saved");
+      } catch (error) {
+        if (!active) return;
+        setPersistenceStatus("error");
+        setPersistenceError(error instanceof Error ? error.message : String(error));
+      }
+    };
+    void initialize();
+    return () => { active = false; };
+  }, []);
+
   const selected = requirements.find(r => r.id === selectedId) ?? requirements[0];
   const filtered = useMemo(() => requirements.filter(r => (r.title + r.id + r.desc).toLowerCase().includes(query.toLowerCase())), [requirements, query]);
-  const createRequirement = () => {
-    if (!newTitle.trim()) return;
-    const id = `REQ-${String(Math.max(...requirements.map(r => Number(r.id.slice(4))) + 1).padStart(3, "0"))}`;
-    const item = { id, title: newTitle.trim(), desc: "新需求，等待进一步梳理。", status: "进行中" as const, updated: "刚刚", owner: "产品经理" };
-    setRequirements([item, ...requirements]); setSelectedId(id); setNewTitle(""); setShowCreate(false); setActiveNav("requirements");
+  const createRequirement = async () => {
+    if (!newTitle.trim() || !projectId) return;
+    const nextNumber = Math.max(0, ...requirements.map((r) => Number(r.id.slice(4)) || 0)) + 1;
+    const id = `REQ-${String(nextNumber).padStart(3, "0")}`;
+    const now = new Date().toISOString();
+    const record: DomainRequirement = {
+      id: crypto.randomUUID(),
+      projectId,
+      key: id,
+      title: newTitle.trim(),
+      description: "新需求，等待进一步梳理。",
+      status: "in_progress",
+      createdAt: now,
+      updatedAt: now,
+    };
+    try {
+      setPersistenceStatus("saving");
+      await sqliteWorkspaceRepository.createRequirement(record);
+      const item = { id, title: record.title, desc: record.description, status: "进行中" as const, updated: "刚刚", owner: "产品经理" };
+      setRequirements((current) => [item, ...current]);
+      setSelectedId(id);
+      setNewTitle("");
+      setShowCreate(false);
+      setActiveNav("requirements");
+      setPersistenceStatus("saved");
+      setPersistenceError("");
+    } catch (error) {
+      setPersistenceStatus("error");
+      setPersistenceError(error instanceof Error ? error.message : String(error));
+    }
   };
   const sendMessage = () => {
     if (!chat.trim()) return;
@@ -204,7 +292,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="breadcrumbs"><span>客户管理系统</span><ChevronRight size={14}/><strong>{activeNav === "requirements" ? "需求管理" : activeNav === "design" ? "设计规范" : "项目概览"}</strong></div>
-          <div className="top-actions"><div className="system-status"><i/> 所有变更已保存</div><button className="icon-btn"><Bell size={17}/><b/></button><div className="top-avatar">PM</div></div>
+          <div className="top-actions"><div className={`system-status ${persistenceStatus === "error" ? "system-status-error" : ""}`} title={persistenceError}><i/> {persistenceStatus === "loading" ? "正在加载本地数据" : persistenceStatus === "saving" ? "正在保存" : persistenceStatus === "error" ? "本地保存失败" : "本地数据已保存"}</div><button className="icon-btn"><Bell size={17}/><b/></button><div className="top-avatar">PM</div></div>
         </header>
 
         {activeNav === "requirements" ? <div className="content-grid">
