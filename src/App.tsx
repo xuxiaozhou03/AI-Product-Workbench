@@ -19,7 +19,8 @@ const navItems = [
   { id: "requirements", label: "需求管理", icon: FileText },
   { id: "design", label: "设计规范", icon: Layers3 }
 ];
-const GridIcon = Layers3;\nfunction App() {
+const GridIcon = Layers3;
+function App() {
   const [activeNav, setActiveNav] = useState("requirements");
   const [requirements, setRequirements] = useState(initialRequirements);
   const [selectedId, setSelectedId] = useState("REQ-024");
