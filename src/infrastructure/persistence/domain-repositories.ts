@@ -198,6 +198,7 @@ export class SQLitePrototypeRepository implements PrototypeRepository {
     if(v.prototypeId!==id) throw new Error("原型版本归属与保存目标不一致");
     await getDatabase();
     await invoke("append_artifact_version",{input:{kind:"prototype",parentId:id,scopeId:"",version:v}});
+  }
 }
 
 export class SQLiteDesignSystemRepository implements DesignSystemRepository {
@@ -220,6 +221,7 @@ export class SQLiteDesignSystemRepository implements DesignSystemRepository {
     if(v.designSystemId!==id) throw new Error("设计规范版本归属与保存目标不一致");
     await getDatabase();
     await invoke("append_artifact_version",{input:{kind:"designSystem",parentId:id,scopeId:"",version:v}});
+  }
 }
 
 export class SQLiteTechConfigRepository implements TechConfigRepository {
@@ -242,6 +244,7 @@ export class SQLiteTechConfigRepository implements TechConfigRepository {
     if(v.techConfigId!==id) throw new Error("技术配置版本归属与保存目标不一致");
     await getDatabase();
     await invoke("append_artifact_version",{input:{kind:"techConfig",parentId:id,scopeId:"",version:v}});
+  }
 }
 
 export const sqlitePrototypeRepository = new SQLitePrototypeRepository();
