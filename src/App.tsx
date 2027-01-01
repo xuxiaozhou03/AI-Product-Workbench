@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import type { DesignSystemVersion, PRDVersion, PrototypeVersion, TechConfigVersion, Project, Requirement as DomainRequirement } from "./domain/model";
+import type { Conversation, ConversationMessage, DesignSystemVersion, PRDVersion, PrototypeVersion, TechConfigVersion, Project, Requirement as DomainRequirement } from "./domain/model";
 import type { PRDDocument } from "./domain/prd-document";
 import { renderPRDMarkdown } from "./domain/prd-document";
 import ReactMarkdown from "react-markdown";
 import { sqliteWorkspaceRepository } from "./infrastructure/persistence/workspace-repository";
-import { sqliteDesignSystemRepository, sqlitePrototypeRepository, sqliteTechConfigRepository } from "./infrastructure/persistence/domain-repositories";
+import { sqliteConversationRepository, sqliteDesignSystemRepository, sqlitePrototypeRepository, sqliteTechConfigRepository } from "./infrastructure/persistence/domain-repositories";
 import { tauriAssetRepository } from "./infrastructure/persistence/asset-repository";
 import {
   Activity, ArrowRight, Bell, Bot, Check, ChevronDown, ChevronRight,
@@ -243,6 +243,10 @@ function App() {
   const [expandedUnit, setExpandedUnit] = useState("FR-001");
   const [prdEditMode, setPrdEditMode] = useState(false);
   const [messages, setMessages] = useState(["我已经梳理了客户列表的核心需求。接下来可以继续补充筛选规则，或让我生成对应页面原型。"]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [conversationReady, setConversationReady] = useState(false);
+  const [persistedMessageCount, setPersistedMessageCount] = useState(0);
+  const [conversationPersistence, setConversationPersistence] = useState<"loading" | "ready" | "error">("loading");
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -431,6 +435,87 @@ function App() {
       setPrdSaving(false);
     }
   };
+
+  useEffect(() => {
+    const requirementId = requirementDbIds[selectedId];
+    if (!requirementId) return;
+    let active = true;
+    setConversationReady(false);
+    setConversationPersistence("loading");
+    setActiveConversationId(null);
+    setPersistedMessageCount(0);
+    const loadConversation = async () => {
+      try {
+        const conversations = await sqliteConversationRepository.listByRequirement(requirementId);
+        let conversation = conversations[0];
+        if (!conversation) {
+          const now = new Date().toISOString();
+          conversation = {
+            id: crypto.randomUUID(),
+            requirementId,
+            title: requirements.find((item) => item.id === selectedId)?.title ?? selectedId,
+            createdAt: now,
+            updatedAt: now,
+          } satisfies Conversation;
+          await sqliteConversationRepository.create(conversation);
+        }
+        let records = await sqliteConversationRepository.listMessages(conversation.id);
+        if (records.length === 0) {
+          const initial: ConversationMessage = {
+            id: crypto.randomUUID(),
+            conversationId: conversation.id,
+            role: "assistant",
+            content: "我已经梳理了当前需求的核心信息。接下来可以继续补充规则，或让我协助完善 PRD 与原型。",
+            attachmentRefs: [],
+            createdAt: new Date().toISOString(),
+          };
+          await sqliteConversationRepository.appendMessage(initial);
+          records = [initial];
+        }
+        if (!active) return;
+        setActiveConversationId(conversation.id);
+        setMessages(records.map((item) => item.content));
+        setPersistedMessageCount(records.length);
+        setConversationPersistence("ready");
+        setConversationReady(true);
+      } catch (error) {
+        if (!active) return;
+        setConversationPersistence("error");
+        setPersistenceError(error instanceof Error ? error.message : String(error));
+      }
+    };
+    void loadConversation();
+    return () => { active = false; };
+  }, [requirementDbIds, selectedId]);
+
+  useEffect(() => {
+    if (!conversationReady || !activeConversationId || persistedMessageCount >= messages.length) return;
+    let active = true;
+    const appendPending = async () => {
+      try {
+        for (const content of messages.slice(persistedMessageCount)) {
+          await sqliteConversationRepository.appendMessage({
+            id: crypto.randomUUID(),
+            conversationId: activeConversationId,
+            role: "system",
+            content,
+            attachmentRefs: [],
+            createdAt: new Date().toISOString(),
+          });
+        }
+        if (active) {
+          setPersistedMessageCount(messages.length);
+          setConversationPersistence("ready");
+        }
+      } catch (error) {
+        if (!active) return;
+        setConversationPersistence("error");
+        setPersistenceError(error instanceof Error ? error.message : String(error));
+      }
+    };
+    void appendPending();
+    return () => { active = false; };
+  }, [messages, activeConversationId, conversationReady, persistedMessageCount]);
 
   const saveDesignSystem = async (nextStatus: "待整理" | "待确认" | "已确认" = designStatus) => {
     if (!projectId) return;
