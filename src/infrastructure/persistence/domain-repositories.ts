@@ -1,9 +1,11 @@
 import type {
   AgentRun, Conversation, ConversationMessage, RequirementUnit,
-  RequirementUnitRelation,
+  RequirementUnitRelation, Prototype, PrototypeVersion, DesignSystem, DesignSystemVersion,
+  TechConfig, TechConfigVersion,
 } from "../../domain/model";
 import type {
   AgentRunRepository, ConversationRepository, RequirementUnitRepository,
+  PrototypeRepository, DesignSystemRepository, TechConfigRepository,
 } from "../../domain/repositories";
 import { getDatabase } from "./sqlite";
 
@@ -155,3 +157,80 @@ export class SQLiteAgentRunRepository implements AgentRunRepository {
 export const sqliteRequirementUnitRepository = new SQLiteRequirementUnitRepository();
 export const sqliteConversationRepository = new SQLiteConversationRepository();
 export const sqliteAgentRunRepository = new SQLiteAgentRunRepository();
+
+
+type VersionBaseRow = {
+  id:string; version_number:number; change_summary:string; status:"draft"|"pending_confirmation"|"confirmed"|"superseded";
+  created_at:string; created_by:"user"|"agent"; restore_from_version_id:string|null;
+};
+const mapVersionBase = (r:VersionBaseRow) => ({
+  id:r.id, versionNumber:r.version_number, changeSummary:r.change_summary,
+  status:r.status, createdAt:r.created_at, createdBy:r.created_by,
+  ...(r.restore_from_version_id?{restoreFromVersionId:r.restore_from_version_id}:{}),
+});
+type ParentRow = {id:string; requirement_id?:string; project_id?:string; current_version_id:string|null; created_at:string; updated_at:string};
+
+export class SQLitePrototypeRepository implements PrototypeRepository {
+  async getByRequirement(requirementId:string):Promise<Prototype|null> {
+    const db=await getDatabase();
+    const rows=await db.select<ParentRow[]>("SELECT * FROM prototypes WHERE requirement_id=$1 LIMIT 1",[requirementId]);
+    const r=rows[0]; return r?{id:r.id,requirementId:r.requirement_id!,...(r.current_version_id?{currentVersionId:r.current_version_id}:{}),createdAt:r.created_at,updatedAt:r.updated_at}:null;
+  }
+  async listVersions(id:string):Promise<PrototypeVersion[]> {
+    const db=await getDatabase();
+    const rows=await db.select<Array<VersionBaseRow & {prototype_id:string;asset_manifest_json:string;entry_path:string;prd_version_id:string|null;design_system_version_id:string|null;tech_config_version_id:string|null;validation_summary:string|null}>>("SELECT * FROM prototype_versions WHERE prototype_id=$1 ORDER BY version_number DESC",[id]);
+    return rows.map(r=>({...mapVersionBase(r),prototypeId:r.prototype_id,assetManifest:JSON.parse(r.asset_manifest_json) as PrototypeVersion["assetManifest"],entryPath:r.entry_path,...(r.prd_version_id?{prdVersionId:r.prd_version_id}:{}),...(r.design_system_version_id?{designSystemVersionId:r.design_system_version_id}:{}),...(r.tech_config_version_id?{techConfigVersionId:r.tech_config_version_id}:{}),...(r.validation_summary?{validationSummary:r.validation_summary}:{})}));
+  }
+  async getVersion(id:string):Promise<PrototypeVersion|null> {
+    const db=await getDatabase();
+    const rows=await db.select<Array<VersionBaseRow & {prototype_id:string;asset_manifest_json:string;entry_path:string;prd_version_id:string|null;design_system_version_id:string|null;tech_config_version_id:string|null;validation_summary:string|null}>>("SELECT * FROM prototype_versions WHERE id=$1 LIMIT 1",[id]);
+    const r=rows[0]; return r?{...mapVersionBase(r),prototypeId:r.prototype_id,assetManifest:JSON.parse(r.asset_manifest_json) as PrototypeVersion["assetManifest"],entryPath:r.entry_path,...(r.prd_version_id?{prdVersionId:r.prd_version_id}:{}),...(r.design_system_version_id?{designSystemVersionId:r.design_system_version_id}:{}),...(r.tech_config_version_id?{techConfigVersionId:r.tech_config_version_id}:{}),...(r.validation_summary?{validationSummary:r.validation_summary}:{})}:null;
+  }
+  async appendVersion(id:string,v:PrototypeVersion):Promise<void> {
+    if(v.prototypeId!==id) throw new Error("原型版本归属与保存目标不一致");
+    const db=await getDatabase();
+    await db.execute("INSERT INTO prototype_versions(id,prototype_id,version_number,change_summary,status,asset_manifest_json,entry_path,prd_version_id,design_system_version_id,tech_config_version_id,validation_summary,created_at,created_by,restore_from_version_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+      [v.id,id,v.versionNumber,v.changeSummary,v.status,JSON.stringify(v.assetManifest),v.entryPath,v.prdVersionId??null,v.designSystemVersionId??null,v.techConfigVersionId??null,v.validationSummary??null,v.createdAt,v.createdBy,v.restoreFromVersionId??null]);
+    await db.execute("UPDATE prototypes SET current_version_id=$1,updated_at=$2 WHERE id=$3",[v.id,v.createdAt,id]);
+  }
+}
+
+export class SQLiteDesignSystemRepository implements DesignSystemRepository {
+  async getByProject(projectId:string):Promise<DesignSystem|null> {
+    const db=await getDatabase(); const rows=await db.select<ParentRow[]>("SELECT * FROM design_systems WHERE project_id=$1 LIMIT 1",[projectId]);
+    const r=rows[0]; return r?{id:r.id,projectId,...(r.current_version_id?{currentVersionId:r.current_version_id}:{}),createdAt:r.created_at,updatedAt:r.updated_at}:null;
+  }
+  async listVersions(id:string):Promise<DesignSystemVersion[]> {
+    const db=await getDatabase(); const rows=await db.select<Array<VersionBaseRow & {design_system_id:string;structured_content_json:string;source_refs_json:string}>>("SELECT * FROM design_system_versions WHERE design_system_id=$1 ORDER BY version_number DESC",[id]);
+    return rows.map(r=>({...mapVersionBase(r),designSystemId:r.design_system_id,structuredContent:JSON.parse(r.structured_content_json) as Record<string,unknown>,sourceRefs:JSON.parse(r.source_refs_json) as string[]}));
+  }
+  async appendVersion(id:string,v:DesignSystemVersion):Promise<void> {
+    if(v.designSystemId!==id) throw new Error("设计规范版本归属与保存目标不一致");
+    const db=await getDatabase();
+    await db.execute("INSERT INTO design_system_versions(id,design_system_id,version_number,change_summary,status,structured_content_json,source_refs_json,created_at,created_by,restore_from_version_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+      [v.id,id,v.versionNumber,v.changeSummary,v.status,JSON.stringify(v.structuredContent),JSON.stringify(v.sourceRefs),v.createdAt,v.createdBy,v.restoreFromVersionId??null]);
+    await db.execute("UPDATE design_systems SET current_version_id=$1,updated_at=$2 WHERE id=$3",[v.id,v.createdAt,id]);
+  }
+}
+
+export class SQLiteTechConfigRepository implements TechConfigRepository {
+  async getByProject(projectId:string):Promise<TechConfig|null> {
+    const db=await getDatabase(); const rows=await db.select<ParentRow[]>("SELECT * FROM tech_configs WHERE project_id=$1 LIMIT 1",[projectId]);
+    const r=rows[0]; return r?{id:r.id,projectId,...(r.current_version_id?{currentVersionId:r.current_version_id}:{}),createdAt:r.created_at,updatedAt:r.updated_at}:null;
+  }
+  async listVersions(id:string):Promise<TechConfigVersion[]> {
+    const db=await getDatabase(); const rows=await db.select<Array<VersionBaseRow & {tech_config_id:string;structured_content_json:string}>>("SELECT * FROM tech_config_versions WHERE tech_config_id=$1 ORDER BY version_number DESC",[id]);
+    return rows.map(r=>({...mapVersionBase(r),techConfigId:r.tech_config_id,structuredContent:JSON.parse(r.structured_content_json) as Record<string,unknown>}));
+  }
+  async appendVersion(id:string,v:TechConfigVersion):Promise<void> {
+    if(v.techConfigId!==id) throw new Error("技术配置版本归属与保存目标不一致");
+    const db=await getDatabase();
+    await db.execute("INSERT INTO tech_config_versions(id,tech_config_id,version_number,change_summary,status,structured_content_json,created_at,created_by,restore_from_version_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      [v.id,id,v.versionNumber,v.changeSummary,v.status,JSON.stringify(v.structuredContent),v.createdAt,v.createdBy,v.restoreFromVersionId??null]);
+    await db.execute("UPDATE tech_configs SET current_version_id=$1,updated_at=$2 WHERE id=$3",[v.id,v.createdAt,id]);
+  }
+}
+
+export const sqlitePrototypeRepository = new SQLitePrototypeRepository();
+export const sqliteDesignSystemRepository = new SQLiteDesignSystemRepository();
+export const sqliteTechConfigRepository = new SQLiteTechConfigRepository();
