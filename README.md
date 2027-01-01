@@ -18,6 +18,7 @@
 - [高保真原型质量标准](docs/prototype-quality.md)
 - [决策记录](docs/decisions/decision-log.md)
 - [第一阶段实现路线图](docs/implementation-roadmap.md)
+- [本地数据模型与持久化方案（草案）](docs/data-model-and-persistence.md)
 
 ## 第一期边界
 
