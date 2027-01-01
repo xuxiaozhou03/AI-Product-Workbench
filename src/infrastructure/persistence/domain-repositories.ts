@@ -14,6 +14,7 @@ type UnitRow = {
   id: string; requirement_id: string; unit_key: string; unit_type: RequirementUnit["type"];
   title: string; description: string; certainty: RequirementUnit["certainty"];
   priority: string | null; source_ref: string | null;
+  acceptance_criteria_json: string; prototype_mapping_json: string;
   lifecycle_status: RequirementUnit["lifecycleStatus"]; created_at: string; updated_at: string;
 };
 type RelationRow = {
@@ -36,6 +37,8 @@ type AgentRunRow = {
 const mapUnit = (r: UnitRow): RequirementUnit => ({
   id:r.id, requirementId:r.requirement_id, key:r.unit_key, type:r.unit_type,
   title:r.title, description:r.description, certainty:r.certainty,
+  acceptanceCriteria:JSON.parse(r.acceptance_criteria_json || "[]") as string[],
+  prototypeMapping:JSON.parse(r.prototype_mapping_json || "[]") as string[],
   ...(r.priority ? {priority:r.priority}:{}), ...(r.source_ref ? {sourceRef:r.source_ref}:{}),
   lifecycleStatus:r.lifecycle_status, createdAt:r.created_at, updatedAt:r.updated_at,
 });
@@ -73,13 +76,15 @@ export class SQLiteRequirementUnitRepository implements RequirementUnitRepositor
     for (const u of units) {
       if (u.requirementId!==requirementId) throw new Error("需求单元归属与保存目标不一致");
       await db.execute(`INSERT INTO requirement_units
-        (id,requirement_id,unit_key,unit_type,title,description,certainty,priority,source_ref,lifecycle_status,created_at,updated_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        (id,requirement_id,unit_key,unit_type,title,description,certainty,priority,source_ref,acceptance_criteria_json,prototype_mapping_json,lifecycle_status,created_at,updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
         ON CONFLICT(id) DO UPDATE SET unit_key=excluded.unit_key,unit_type=excluded.unit_type,
         title=excluded.title,description=excluded.description,certainty=excluded.certainty,
-        priority=excluded.priority,source_ref=excluded.source_ref,lifecycle_status=excluded.lifecycle_status,
-        updated_at=excluded.updated_at`,
-        [u.id,u.requirementId,u.key,u.type,u.title,u.description,u.certainty,u.priority??null,u.sourceRef??null,u.lifecycleStatus,u.createdAt,u.updatedAt]);
+        priority=excluded.priority,source_ref=excluded.source_ref,
+        acceptance_criteria_json=excluded.acceptance_criteria_json,
+        prototype_mapping_json=excluded.prototype_mapping_json,
+        lifecycle_status=excluded.lifecycle_status,updated_at=excluded.updated_at`,
+        [u.id,u.requirementId,u.key,u.type,u.title,u.description,u.certainty,u.priority??null,u.sourceRef??null,JSON.stringify(u.acceptanceCriteria ?? []),JSON.stringify(u.prototypeMapping ?? []),u.lifecycleStatus,u.createdAt,u.updatedAt]);
     }
   }
   async listRelations(requirementId:string):Promise<RequirementUnitRelation[]> {
