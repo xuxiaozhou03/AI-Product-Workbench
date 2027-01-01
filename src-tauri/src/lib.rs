@@ -125,6 +125,9 @@ fn write_asset(app: AppHandle, input: AssetWriteInput) -> Result<(String, u64, S
     let root = app_data.join("assets").join(&input.requirement_id).join(&input.version_id);
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     let destination = safe_asset_path(&root, &input.relative_path)?;
+    if destination.exists() {
+        return Err("版本资产不可覆盖，请创建新的版本目录".to_string());
+    }
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -139,13 +142,14 @@ fn write_asset(app: AppHandle, input: AssetWriteInput) -> Result<(String, u64, S
     let stored_path = destination.strip_prefix(&app_data).map_err(|error| error.to_string())?
         .to_string_lossy().replace('\\', "/");
     let connection = Connection::open(database_path(&app)).map_err(|error| error.to_string())?;
-    connection.execute(
+    if let Err(error) = connection.execute(
         "INSERT INTO asset_files (relative_path, requirement_id, version_id, size_bytes, sha256, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))
-         ON CONFLICT(relative_path) DO UPDATE SET
-           size_bytes = excluded.size_bytes, sha256 = excluded.sha256, created_at = excluded.created_at",
+         VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))",
         params![stored_path, input.requirement_id, input.version_id, input.contents.len() as u64, digest],
-    ).map_err(|error| error.to_string())?;
+    ) {
+        let _ = std::fs::remove_file(&destination);
+        return Err(error.to_string());
+    }
     Ok((stored_path, input.contents.len() as u64, digest))
 }
 
