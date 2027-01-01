@@ -66,6 +66,15 @@ export class SQLiteWorkspaceRepository {
     await invoke("save_current_project", { project });
   }
 
+  async getRequirementByKey(projectId: string, key: string): Promise<Requirement | null> {
+    const database = await getDatabase();
+    const rows = await database.select<RequirementRow[]>(
+      "SELECT * FROM requirements WHERE project_id = $1 AND requirement_key = $2 LIMIT 1",
+      [projectId, key],
+    );
+    return rows[0] ? mapRequirement(rows[0]) : null;
+  }
+
   async getRequirement(requirementId: string): Promise<Requirement | null> {
     const database = await getDatabase();
     const rows = await database.select<RequirementRow[]>(
