@@ -171,14 +171,12 @@ function PrototypeWorkspace({ onAskAgent, requirementId }: { onAskAgent: (prompt
   const applyProposal = async () => {
     if (!proposal || proposal.status !== "待确认" || !proposal.patch) return;
     await saveSnapshot(customers, regionFilterEnabled, "应用修改前自动保存");
-    const next = prototypeVersion + 1;
-    setSnapshots([{version:"v0."+prototypeVersion+"-修改前",note:"应用修改前自动保存",time:"刚刚",data:customers,regionFilterEnabled},...snapshots]);
+
     if (proposal.patch.operation === "enable_region_filter") {
       setRegionFilterEnabled(true);
       setChecks(current => current.includes("地区筛选可用") ? current : [...current,"地区筛选可用"]);
     }
     await saveSnapshot(customers, true, "应用修改提案：" + proposal.goal);
-    setPrototypeVersion(next);
     setAppliedChange(proposal.goal);
     setProposal({...proposal,status:"已应用"});
     setPrototypePanel("preview");
