@@ -335,8 +335,8 @@ fn export_workspace_backup(app: AppHandle) -> Result<WorkspaceBackup, String> {
 fn validate_backup_asset_path(raw: &str) -> Result<PathBuf, String> {
     let path = Path::new(raw);
     if raw.is_empty()
-        || raw.contains('\\0')
-        || raw.contains('\\\\')
+        || raw.contains('\0')
+        || raw.contains('\\')
         || path.components().any(|component| !matches!(component, Component::Normal(_)))
     {
         return Err(format!("备份包含不安全的资产路径：{raw}"));
