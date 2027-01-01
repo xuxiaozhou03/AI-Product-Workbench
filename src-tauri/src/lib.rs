@@ -1,5 +1,5 @@
-use rusqlite::{params, Connection, TransactionBehavior};
-use serde::Deserialize;
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager};
@@ -117,6 +117,11 @@ struct AppendArtifactVersionInput {
     version: serde_json::Value,
 }
 
+fn next_version_number(tx: &Transaction<'_>, table: &str, parent_column: &str, parent_id: &str) -> Result<i64, String> {
+    let query = format!("SELECT COALESCE(MAX(version_number), 0) + 1 FROM {table} WHERE {parent_column} = ?1");
+    tx.query_row(&query, params![parent_id], |row| row.get(0)).map_err(|error| error.to_string())
+}
+
 fn json_string(value: &serde_json::Value, key: &str) -> Result<String, String> {
     value.get(key).and_then(|v| v.as_str()).map(str::to_owned)
         .ok_or_else(|| format!("版本字段缺失或类型错误：{key}"))
@@ -143,8 +148,7 @@ fn append_artifact_version(app: AppHandle, input: AppendArtifactVersionInput) ->
         "techConfig" => ("tech_config_versions", "tech_config_id"),
         _ => return Err("不支持的产物类型".to_string()),
     };
-    let query = format!("SELECT COALESCE(MAX(version_number), 0) + 1 FROM {table} WHERE {parent_column} = ?1");
-    let version_number: i64 = tx.query_row(&query, params![input.parent_id], |row| row.get(0)).map_err(|e| e.to_string())?;
+    let version_number = next_version_number(&tx, table, parent_column, &input.parent_id)?;
     match input.kind.as_str() {
         "prototype" => {
             let manifest = serde_json::to_string(v.get("assetManifest").ok_or("缺少 assetManifest")?).map_err(|e|e.to_string())?;
@@ -296,4 +300,38 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrations_create_current_schema_and_preserve_legacy_rows() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(include_str!("../migrations/001_initial.sql")).unwrap();
+        connection.execute_batch(include_str!("../migrations/002_asset_files.sql")).unwrap();
+        connection.execute_batch("INSERT INTO projects(id,name,created_at,updated_at) VALUES('p1','Project','now','now');").unwrap();
+        connection.execute_batch("INSERT INTO requirements(id,project_id,requirement_key,title,status,created_at,updated_at) VALUES('r1','p1','REQ-001','Legacy','draft','now','now');").unwrap();
+        connection.execute_batch(include_str!("../migrations/003_requirement_unit_traceability.sql")).unwrap();
+        let columns: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('requirement_units') WHERE name IN ('acceptance_criteria_json','prototype_mapping_json')",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(columns, 2);
+        let project_count: i64 = connection.query_row("SELECT COUNT(*) FROM projects WHERE id='p1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(project_count, 1);
+    }
+
+    #[test]
+    fn version_numbers_are_allocated_sequentially_inside_transaction() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch("CREATE TABLE versions(parent_id TEXT, version_number INTEGER NOT NULL UNIQUE);").unwrap();
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).unwrap();
+        assert_eq!(next_version_number(&tx, "versions", "parent_id", "p1").unwrap(), 1);
+        tx.execute("INSERT INTO versions(parent_id,version_number) VALUES('p1',1)", []).unwrap();
+        assert_eq!(next_version_number(&tx, "versions", "parent_id", "p1").unwrap(), 2);
+        tx.execute("INSERT INTO versions(parent_id,version_number) VALUES('p1',2)", []).unwrap();
+        assert_eq!(next_version_number(&tx, "versions", "parent_id", "p2").unwrap(), 1);
+        tx.commit().unwrap();
+    }
 }
