@@ -377,8 +377,8 @@ fn stage_workspace_restore(app: AppHandle, backup: WorkspaceBackup) -> Result<St
     for asset in &backup.assets {
         let relative = Path::new(&asset.relative_path);
         if asset.relative_path.is_empty()
-            || asset.relative_path.contains('\\0')
-            || asset.relative_path.contains('\\\\')
+            || asset.relative_path.contains('\0')
+            || asset.relative_path.contains('\0')
             || relative.components().any(|component| !matches!(component, Component::Normal(_)))
             || !seen.insert(asset.relative_path.clone())
         {
@@ -477,7 +477,8 @@ pub fn run() {
             write_asset,
             read_asset,
             cleanup_temporary_assets,
-            export_workspace_backup
+            export_workspace_backup,
+            stage_workspace_restore
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
