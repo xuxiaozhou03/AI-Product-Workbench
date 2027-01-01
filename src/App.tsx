@@ -279,6 +279,7 @@ function App() {
         if (!active || !current) return;
         setPrdDocument(current.structuredContent);
         setPrdSummary(current.structuredContent.summary);
+        setPrdEditMode(false);
         setPrdVersions(versions);
         setPrdBaseVersionId(current.id);
       } catch (error) {
