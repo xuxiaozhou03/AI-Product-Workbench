@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import type { AgentRun, Conversation, ConversationMessage, DesignSystemVersion, PRDVersion, PrototypeVersion, TechConfigVersion, Project, Requirement as DomainRequirement, RequirementUnit } from "./domain/model";
 import type { PRDDocument } from "./domain/prd-document";
 import { renderPRDMarkdown } from "./domain/prd-document";
@@ -780,6 +781,32 @@ function App() {
     finally { setTechSaving(false); }
   };
 
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState("");
+  const exportWorkspaceBackup = async () => {
+    if (backupBusy) return;
+    try {
+      setBackupBusy(true);
+      setBackupMessage("");
+      const backup = await invoke<{ format: string; createdAt: string; database: number[]; assets: Array<{ relativePath: string; contents: number[] }> }>("export_workspace_backup");
+      const payload = JSON.stringify(backup);
+      const blob = new Blob([payload], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `ai-product-workbench-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setBackupMessage(`备份已导出：数据库 ${(backup.database.length / 1024 / 1024).toFixed(2)} MB，文件资产 ${backup.assets.length} 个。请妥善保存备份文件。`);
+    } catch (error) {
+      setBackupMessage(`备份失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const selected = requirements.find(r => r.id === selectedId) ?? requirements[0];
   const filtered = useMemo(() => requirements.filter(r => (r.title + r.id + r.desc).toLowerCase().includes(query.toLowerCase())), [requirements, query]);
   const createRequirement = async () => {
@@ -1003,6 +1030,11 @@ function App() {
             <div className="design-section-head lower"><div><h3>技术配置版本历史</h3><p>恢复会新增版本并记录来源版本。</p></div></div>
             {techVersions.map(version=><div className="version-row" key={version.id}><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button disabled={techSaving} onClick={()=>void restoreTechVersion(version)}>恢复为新版本</button></div>)}
             {techVersions.length===0&&<p>尚无已保存的技术配置版本。</p>}
+            <div className="design-workspace" style={{display:"block",padding:20,marginTop:16}}>
+              <div className="design-section-head"><div><h3>项目数据备份</h3><p>导出 SQLite 数据库和独立文件资产，生成可携带的 JSON 备份包。</p></div><button className="primary-btn" disabled={backupBusy} onClick={()=>void exportWorkspaceBackup()}>{backupBusy?"正在打包…":"导出完整备份"}</button></div>
+              <p className="prototype-note">备份文件包含项目元数据、需求、PRD、版本记录、会话、任务及文件资产。当前提供完整导出；跨设备恢复与备份导入仍在建设中。</p>
+              {backupMessage&&<p role="status">{backupMessage}</p>}
+            </div>
             <div className="design-bottom-bar"><span><CheckCircle2 size={13}/> 技术配置将作为后续 Agent 生成与执行的项目约束</span><button className="primary-btn" disabled={techSaving || !projectId} onClick={()=>void saveTechConfig()}>{techSaving?"保存中…":"保存技术配置"} <ArrowRight size={13}/></button></div>
           </div>
         </div> : <div className="simple-page"><div className="page-heading"><div><div className="eyebrow">PROJECT OVERVIEW <span>·</span> 00</div><h1>项目概览</h1><p>查看项目进度、Agent 工作状态和最近的交付成果。</p></div><button className="primary-btn" onClick={()=>setActiveNav("requirements")}><ArrowRight size={15}/> 进入需求管理</button></div><div className="overview-grid"><div className="overview-card"><span>需求总数</span><strong>{requirements.length}</strong><small>当前项目需求</small></div><div className="overview-card"><span>已完成</span><strong>{requirements.filter(r=>r.status==="已完成").length}</strong><small>已建立确认基线</small></div><div className="overview-card"><span>Agent 协作</span><strong>3</strong><small>产品 · 设计 · 原型</small></div></div><div className="overview-card wide"><h2>最近更新</h2>{requirements.slice(0,3).map(r=><button className="recent-row" key={r.id} onClick={()=>{setSelectedId(r.id);setActiveNav("requirements");}}><FileText size={16}/><span>{r.title}</span><small>{r.updated}</small><ChevronRight size={15}/></button>)}</div></div>}
