@@ -1,5 +1,7 @@
 use rusqlite::{params, Connection};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
@@ -19,14 +21,53 @@ struct SavePrdVersionInput {
     restore_from_version_id: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectInput {
+    id: String,
+    name: String,
+    description: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssetWriteInput {
+    requirement_id: String,
+    version_id: String,
+    relative_path: String,
+    contents: Vec<u8>,
+}
+
+fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
+    Ok(data_dir.join("workbench.db"))
+}
+
+#[tauri::command]
+fn save_current_project(app: AppHandle, project: ProjectInput) -> Result<(), String> {
+    let mut connection = Connection::open(database_path(&app)?).map_err(|error| error.to_string())?;
+    connection.pragma_update(None, "foreign_keys", "ON").map_err(|error| error.to_string())?;
+    let transaction = connection.transaction().map_err(|error| error.to_string())?;
+    transaction.execute(
+        "INSERT INTO projects (id, name, description, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![project.id, project.name, project.description, project.created_at, project.updated_at],
+    ).map_err(|error| error.to_string())?;
+    transaction.execute(
+        "INSERT INTO app_metadata (key, value) VALUES ('current_project_id', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![project.id],
+    ).map_err(|error| error.to_string())?;
+    transaction.commit().map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), String> {
-    let config_dir = app.path().app_config_dir().map_err(|error| error.to_string())?;
-    std::fs::create_dir_all(&config_dir).map_err(|error| error.to_string())?;
-    let database_path = config_dir.join("workbench.db");
-    let mut connection = Connection::open(database_path).map_err(|error| error.to_string())?;
+    let mut connection = Connection::open(database_path(&app)?).map_err(|error| error.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|error| error.to_string())?;
-
     let transaction = connection.transaction().map_err(|error| error.to_string())?;
     transaction.execute(
         "INSERT INTO prds (id, requirement_id, current_version_id, created_at, updated_at)
@@ -34,43 +75,90 @@ fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), 
          ON CONFLICT(requirement_id) DO NOTHING",
         params![input.prd_id, input.requirement_id, input.created_at],
     ).map_err(|error| error.to_string())?;
-
     let resolved_prd_id: String = transaction.query_row(
         "SELECT id FROM prds WHERE requirement_id = ?1",
         params![input.requirement_id],
         |row| row.get(0),
     ).map_err(|error| error.to_string())?;
-
     transaction.execute(
         "INSERT INTO prd_versions
          (id, prd_id, version_number, change_summary, status, structured_json,
           markdown_content, created_at, created_by, restore_from_version_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
-            input.version_id,
-            resolved_prd_id,
-            input.version_number,
-            input.change_summary,
-            input.status,
-            input.structured_json,
-            input.markdown_content,
-            input.created_at,
-            input.created_by,
+            input.version_id, resolved_prd_id, input.version_number,
+            input.change_summary, input.status, input.structured_json,
+            input.markdown_content, input.created_at, input.created_by,
             input.restore_from_version_id,
         ],
     ).map_err(|error| error.to_string())?;
-
     transaction.execute(
         "UPDATE prds SET current_version_id = ?1, updated_at = ?2 WHERE requirement_id = ?3",
         params![input.version_id, input.created_at, input.requirement_id],
     ).map_err(|error| error.to_string())?;
-
     transaction.execute(
         "UPDATE requirements SET current_prd_version_id = ?1, updated_at = ?2 WHERE id = ?3",
         params![input.version_id, input.created_at, input.requirement_id],
     ).map_err(|error| error.to_string())?;
-
     transaction.commit().map_err(|error| error.to_string())
+}
+
+fn safe_asset_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let candidate = Path::new(relative);
+    if candidate.as_os_str().is_empty()
+        || candidate.components().any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err("资产路径不合法".to_string());
+    }
+    Ok(root.join(candidate))
+}
+
+#[tauri::command]
+fn write_asset(app: AppHandle, input: AssetWriteInput) -> Result<(String, u64, String), String> {
+    let root = app.path().app_data_dir().map_err(|error| error.to_string())?
+        .join("assets").join(&input.requirement_id).join(&input.version_id);
+    std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    let destination = safe_asset_path(&root, &input.relative_path)?;
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let temporary = destination.with_extension(format!("{}.tmp", destination.extension().and_then(|x| x.to_str()).unwrap_or("asset")));
+    std::fs::write(&temporary, &input.contents).map_err(|error| error.to_string())?;
+    std::fs::rename(&temporary, &destination).map_err(|error| error.to_string())?;
+    let digest = format!("{:x}", Sha256::digest(&input.contents));
+    let stored_path = destination.strip_prefix(app.path().app_data_dir().map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?
+        .to_string_lossy().replace('\\', "/");
+    Ok((stored_path, input.contents.len() as u64, digest))
+}
+
+#[tauri::command]
+fn read_asset(app: AppHandle, relative_path: String) -> Result<Vec<u8>, String> {
+    let root = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let path = safe_asset_path(&root, &relative_path)?;
+    std::fs::read(path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn cleanup_temporary_assets(app: AppHandle) -> Result<u64, String> {
+    fn walk(path: &Path, removed: &mut u64) -> Result<(), String> {
+        if !path.exists() { return Ok(()); }
+        for entry in std::fs::read_dir(path).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let child = entry.path();
+            if child.is_dir() {
+                walk(&child, removed)?;
+            } else if child.extension().and_then(|x| x.to_str()) == Some("tmp") {
+                std::fs::remove_file(child).map_err(|error| error.to_string())?;
+                *removed += 1;
+            }
+        }
+        Ok(())
+    }
+    let assets = app.path().app_data_dir().map_err(|error| error.to_string())?.join("assets");
+    let mut removed = 0;
+    walk(&assets, &mut removed)?;
+    Ok(removed)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -81,7 +169,6 @@ pub fn run() {
         sql: include_str!("../migrations/001_initial.sql"),
         kind: MigrationKind::Up,
     }];
-
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(
@@ -89,7 +176,13 @@ pub fn run() {
                 .add_migrations("sqlite:workbench.db", migrations)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![append_prd_version])
+        .invoke_handler(tauri::generate_handler![
+            save_current_project,
+            append_prd_version,
+            write_asset,
+            read_asset,
+            cleanup_temporary_assets
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
