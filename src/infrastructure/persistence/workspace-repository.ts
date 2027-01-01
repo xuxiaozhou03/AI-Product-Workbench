@@ -167,3 +167,5 @@ export class SQLiteWorkspaceRepository {
     } : null;
   }
 }
+
+export const sqliteWorkspaceRepository = new SQLiteWorkspaceRepository();
