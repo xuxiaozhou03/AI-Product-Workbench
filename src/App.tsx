@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import {
-  Activity, ArrowDown, ArrowLeft, ArrowRight, Bell, BookOpen, Bot, Check,
-  CheckCheck, ChevronDown, ChevronRight, CircleHelp, Command, FileText,
-  FolderKanban, Layers3, LayoutDashboard, Menu, MessageSquare, MoreHorizontal,
-  PanelLeftClose, Plus, Search, Send, Settings2, Sparkles, WandSparkles,
-  Workflow, X, Zap, Upload, Link2, Palette, Type, MousePointer2, Smartphone, CheckCircle2, Clock3, FileUp
+  Activity, ArrowRight, Bell, Bot, Check, CheckCheck, ChevronDown, ChevronRight,
+  Command, FileText, FolderKanban, Layers3, LayoutDashboard, MessageSquare,
+  MoreHorizontal, PanelLeftClose, Plus, Search, Send, Settings2, Sparkles,
+  WandSparkles, X, Zap, Upload, Link2, Palette, MousePointer2, Smartphone,
+  CheckCircle2, Clock3, FileUp
 } from "lucide-react";
 
 type Requirement = { id: string; title: string; desc: string; status: "进行中" | "待确认" | "已完成"; updated: string; owner: string };
