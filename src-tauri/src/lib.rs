@@ -295,7 +295,7 @@ fn export_workspace_backup(app: AppHandle) -> Result<WorkspaceBackup, String> {
                 collect_assets(root, &path, output)?;
             } else if file_type.is_file() {
                 let relative_path = path.strip_prefix(root).map_err(|error| error.to_string())?
-                    .to_string_lossy().replace('\\\\', "/");
+                    .to_string_lossy().replace('\\', "/");
                 output.push(BackupAsset {
                     relative_path,
                     contents: std::fs::read(&path).map_err(|error| error.to_string())?,
