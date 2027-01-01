@@ -189,3 +189,8 @@
 - queued 取消入口已使用生命周期函数，保持当前“仅登记、不执行”的事实，不会伪造 running/succeeded。
 - 这只是状态机与 UI 的基础约束，尚未有后台 Worker、Provider 调用、原子 compare-and-swap 状态更新或真实模型执行；后续接入执行器时需把状态变更进一步下沉到持久化事务，并处理多实例/重复执行。
 
+## 2027-01-01 AgentRun 并发状态保护
+
+- AgentRun Repository 新增条件更新接口 `updateIfStatus`，SQL 使用 `UPDATE ... WHERE id=? AND status=?`，以数据库实际受影响行数判断是否成功，避免基于过期 UI 快照覆盖其他状态变更。
+- queued 任务取消入口改用条件更新；若状态已被其他操作推进，则重新读取数据库最新记录并提示未覆盖其他操作。
+- 该保护目前覆盖前端 queued 取消入口；后台 Worker、租约/心跳、任务恢复和重复执行幂等仍未实现。通用 `update` 仍保留给非并发敏感场景，后续真实执行器必须统一经受控状态转换 API。
