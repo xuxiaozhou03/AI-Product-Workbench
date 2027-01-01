@@ -244,7 +244,6 @@ function App() {
   const [query, setQuery] = useState("");
   const [workspaceTab, setWorkspaceTab] = useState<"prd" | "prototype">("prd");
   const [prdView, setPrdView] = useState<"document" | "units" | "gaps" | "history">("document");
-  const [confirmedUnits, setConfirmedUnits] = useState<string[]>(["FR-001"]);
   const [requirementUnits, setRequirementUnits] = useState<RequirementUnit[]>([]);
   const [unitsLoading, setUnitsLoading] = useState(false);
   const [expandedUnit, setExpandedUnit] = useState("FR-001");
@@ -463,7 +462,6 @@ function App() {
         }
         if (!active) return;
         setRequirementUnits(units);
-        setConfirmedUnits(units.filter((unit) => unit.certainty === "confirmed").map((unit) => unit.key));
       } catch (error) {
         if (!active) return;
         setPersistenceError(error instanceof Error ? error.message : String(error));
@@ -556,7 +554,6 @@ function App() {
       setPersistenceStatus("saving");
       await sqliteRequirementUnitRepository.saveMany(requirementId, next);
       setRequirementUnits(next);
-      setConfirmedUnits(next.filter((unit) => unit.certainty === "confirmed").map((unit) => unit.key));
       setPersistenceStatus("saved");
       setPersistenceError("");
     } catch (error) {
