@@ -454,9 +454,9 @@ function App() {
         if (units.length === 0) {
           const now = new Date().toISOString();
           units = [
-            { id: crypto.randomUUID(), requirementId, key: "FR-001", type: "action", title: "关键词搜索", description: "用户输入客户名称或手机号后，系统按关键词匹配客户记录。", certainty: "confirmed", lifecycleStatus: "active", createdAt: now, updatedAt: now },
-            { id: crypto.randomUUID(), requirementId, key: "FR-002", type: "rule", title: "状态筛选", description: "用户可按客户状态筛选列表，支持单选状态条件。", certainty: "pending", lifecycleStatus: "active", createdAt: now, updatedAt: now },
-            { id: crypto.randomUUID(), requirementId, key: "FR-003", type: "action", title: "组合筛选与重置", description: "关键词、状态和负责人条件可组合生效，并支持一次性重置。", certainty: "pending", lifecycleStatus: "active", createdAt: now, updatedAt: now },
+            { id: crypto.randomUUID(), requirementId, key: "FR-001", type: "action", title: "关键词搜索", description: "用户输入客户名称或手机号后，系统按关键词匹配客户记录。", certainty: "confirmed", acceptanceCriteria: ["输入客户姓名、公司名称或手机号片段后，列表仅显示匹配记录。", "清空关键词后恢复完整列表。", "无匹配结果时展示空状态提示。"], prototypeMapping: ["客户列表 / 搜索区"], lifecycleStatus: "active", createdAt: now, updatedAt: now },
+            { id: crypto.randomUUID(), requirementId, key: "FR-002", type: "rule", title: "状态筛选", description: "用户可按客户状态筛选列表，支持单选状态条件。", certainty: "pending", acceptanceCriteria: ["可选择潜在客户、跟进中、已成交、已流失。", "切换状态后列表结果即时更新。", "选择全部状态后恢复完整列表。"], prototypeMapping: ["客户列表 / 筛选区"], lifecycleStatus: "active", createdAt: now, updatedAt: now },
+            { id: crypto.randomUUID(), requirementId, key: "FR-003", type: "action", title: "组合筛选与重置", description: "关键词、状态和负责人条件可组合生效，并支持一次性重置。", certainty: "pending", acceptanceCriteria: ["关键词、状态和负责人条件按 AND 关系组合。", "重置操作清空所有筛选条件。", "组合条件无匹配记录时展示空状态。"], prototypeMapping: ["客户列表 / 筛选区"], lifecycleStatus: "active", createdAt: now, updatedAt: now },
           ];
           await sqliteRequirementUnitRepository.saveMany(requirementId, units);
         }
@@ -836,8 +836,8 @@ function App() {
                       {expandedUnit===unit.key&&(
                         <div className="unit-card-body">
                           <p>{unit.description}</p>
-                          <div><b>验收标准</b><span>请补充可验证的验收条件。</span></div>
-                          <div><b>原型映射</b><span>待建立页面与交互映射</span></div>
+                          <div><b>验收标准</b><span>{unit.acceptanceCriteria.length ? unit.acceptanceCriteria.map((item,index)=><span key={index} style={{display:"block"}}>{index+1}. {item}</span>) : "尚未补充验收标准。"}</span></div>
+                          <div><b>原型映射</b><span>{unit.prototypeMapping.length ? unit.prototypeMapping.join("、") : "尚未建立页面与交互映射。"}</span></div>
                           <div className="unit-actions">
                             <button onClick={()=>void queueAgentTask(`检查 ${unit.key}「${unit.title}」的边界和异常规则。`,"product","review_requirement_unit")}>让 Agent 检查</button>
                             {unit.certainty==="confirmed"
