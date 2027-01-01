@@ -310,18 +310,29 @@ fn export_workspace_backup(app: AppHandle) -> Result<WorkspaceBackup, String> {
     if !db_path.exists() {
         return Err("工作区数据库尚未创建，无法导出备份".to_string());
     }
-    let connection = Connection::open(&db_path).map_err(|error| error.to_string())?;
-    let (busy, _wal_frames, _checkpointed_frames): (i64, i64, i64) = connection
-        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .map_err(|error| format!("SQLite WAL checkpoint 失败：{error}"))?;
-    if busy != 0 {
-        return Err("工作区数据库仍有活动写入，暂时无法生成一致性备份；请稍后重试".to_string());
-    }
-    drop(connection);
+    // Use SQLite's online backup API: it captures a consistent database snapshot
+    // while the application may still have an open connection or WAL activity.
+    let source = Connection::open(&db_path).map_err(|error| error.to_string())?;
+    let snapshot_nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?.as_nanos();
+    let snapshot_path = std::env::temp_dir().join(format!(
+        "workbench-backup-{}-{snapshot_nonce}.db", std::process::id()
+    ));
+    let snapshot_result = (|| -> Result<Vec<u8>, String> {
+        let mut destination = Connection::open(&snapshot_path).map_err(|error| error.to_string())?;
+        {
+            let mut backup = rusqlite::backup::Backup::new(&source, &mut destination)
+                .map_err(|error| format!("创建 SQLite 在线备份失败：{error}"))?;
+            backup.run_to_completion(128, std::time::Duration::from_millis(50), None)
+                .map_err(|error| format!("生成 SQLite 一致性快照失败：{error}"))?;
+        }
+        destination.execute_batch("PRAGMA journal_mode=DELETE;").map_err(|error| error.to_string())?;
+        drop(destination);
+        std::fs::read(&snapshot_path).map_err(|error| error.to_string())
+    })();
+    let _ = std::fs::remove_file(&snapshot_path);
+    let database = snapshot_result?;
 
-    let database = std::fs::read(&db_path).map_err(|error| error.to_string())?;
     let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
     let assets_root = app_data.join("assets");
     let mut assets = Vec::new();
