@@ -138,21 +138,18 @@ fn append_artifact_version(app: AppHandle, input: AppendArtifactVersionInput) ->
     let tx = connection.transaction().map_err(|e| e.to_string())?;
     match input.kind.as_str() {
         "prototype" => {
-            tx.execute("INSERT INTO prototypes(id,requirement_id,current_version_id,created_at,updated_at) VALUES(?1,?2,NULL,?3,?3) ON CONFLICT(requirement_id) DO NOTHING", params![input.parent_id,input.scope_id,created_at]).map_err(|e|e.to_string())?;
             let manifest = serde_json::to_string(v.get("assetManifest").ok_or("缺少 assetManifest")?).map_err(|e|e.to_string())?;
             tx.execute("INSERT INTO prototype_versions(id,prototype_id,version_number,change_summary,status,asset_manifest_json,entry_path,prd_version_id,design_system_version_id,tech_config_version_id,validation_summary,created_at,created_by,restore_from_version_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
                 params![version_id,input.parent_id,version_number,change_summary,status,manifest,json_string(v,"entryPath")?,json_optional_string(v,"prdVersionId"),json_optional_string(v,"designSystemVersionId"),json_optional_string(v,"techConfigVersionId"),json_optional_string(v,"validationSummary"),created_at,created_by,restore_from]).map_err(|e|e.to_string())?;
             tx.execute("UPDATE prototypes SET current_version_id=?1,updated_at=?2 WHERE id=?3",params![version_id,created_at,input.parent_id]).map_err(|e|e.to_string())?;
         },
         "designSystem" => {
-            tx.execute("INSERT INTO design_systems(id,project_id,current_version_id,created_at,updated_at) VALUES(?1,?2,NULL,?3,?3) ON CONFLICT(project_id) DO NOTHING",params![input.parent_id,input.scope_id,created_at]).map_err(|e|e.to_string())?;
             let content=serde_json::to_string(v.get("structuredContent").ok_or("缺少 structuredContent")?).map_err(|e|e.to_string())?;
             let refs=serde_json::to_string(v.get("sourceRefs").ok_or("缺少 sourceRefs")?).map_err(|e|e.to_string())?;
             tx.execute("INSERT INTO design_system_versions(id,design_system_id,version_number,change_summary,status,structured_content_json,source_refs_json,created_at,created_by,restore_from_version_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![version_id,input.parent_id,version_number,change_summary,status,content,refs,created_at,created_by,restore_from]).map_err(|e|e.to_string())?;
             tx.execute("UPDATE design_systems SET current_version_id=?1,updated_at=?2 WHERE id=?3",params![version_id,created_at,input.parent_id]).map_err(|e|e.to_string())?;
         },
         "techConfig" => {
-            tx.execute("INSERT INTO tech_configs(id,project_id,current_version_id,created_at,updated_at) VALUES(?1,?2,NULL,?3,?3) ON CONFLICT(project_id) DO NOTHING",params![input.parent_id,input.scope_id,created_at]).map_err(|e|e.to_string())?;
             let content=serde_json::to_string(v.get("structuredContent").ok_or("缺少 structuredContent")?).map_err(|e|e.to_string())?;
             tx.execute("INSERT INTO tech_config_versions(id,tech_config_id,version_number,change_summary,status,structured_content_json,created_at,created_by,restore_from_version_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![version_id,input.parent_id,version_number,change_summary,status,content,created_at,created_by,restore_from]).map_err(|e|e.to_string())?;
             tx.execute("UPDATE tech_configs SET current_version_id=?1,updated_at=?2 WHERE id=?3",params![version_id,created_at,input.parent_id]).map_err(|e|e.to_string())?;
