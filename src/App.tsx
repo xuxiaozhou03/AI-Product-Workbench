@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import type { DesignSystemVersion, PRDVersion, Project, Requirement as DomainRequirement } from "./domain/model";
+import type { DesignSystemVersion, PRDVersion, PrototypeVersion, Project, Requirement as DomainRequirement } from "./domain/model";
 import type { PRDDocument } from "./domain/prd-document";
 import { renderPRDMarkdown } from "./domain/prd-document";
 import ReactMarkdown from "react-markdown";
 import { sqliteWorkspaceRepository } from "./infrastructure/persistence/workspace-repository";
-import { sqliteDesignSystemRepository } from "./infrastructure/persistence/domain-repositories";
+import { sqliteDesignSystemRepository, sqlitePrototypeRepository } from "./infrastructure/persistence/domain-repositories";
+import { tauriAssetRepository } from "./infrastructure/persistence/asset-repository";
 import {
   Activity, ArrowRight, Bell, Bot, Check, ChevronDown, ChevronRight,
   Command, FileText, FolderKanban, Layers3, LayoutDashboard, MessageSquare,
@@ -29,7 +30,7 @@ const GridIcon = Layers3;
 
 type CustomerStatus = "潜在客户" | "跟进中" | "已成交" | "已流失";
 type Customer = { id: string; name: string; company: string; phone: string; owner: string; status: CustomerStatus; amount: number; updated: string; region: string };
-type PrototypeSnapshot = { version:string; note:string; time:string; data:Customer[]; regionFilterEnabled:boolean };
+type PrototypeSnapshot = { id?:string; version:string; note:string; time:string; data:Customer[]; regionFilterEnabled:boolean };
 type PrototypePatch = { operation:"enable_region_filter"; target:"CustomerList.filters"; summary:string; before:string; after:string; validation:string };
 const initialCustomers: Customer[] = [
   { id:"CUS-1008", name:"林晓", company:"星河科技", phone:"138 0000 1008", owner:"陈经理", status:"跟进中", amount:128000, updated:"今天 10:24", region:"上海" },
@@ -39,7 +40,7 @@ const initialCustomers: Customer[] = [
   { id:"CUS-1004", name:"沈禾", company:"北辰医疗", phone:"135 0000 1004", owner:"王经理", status:"已流失", amount:32000, updated:"12 月 30 日", region:"北京" },
   { id:"CUS-1003", name:"唐可", company:"青禾零售", phone:"138 0000 1003", owner:"李经理", status:"潜在客户", amount:74000, updated:"12 月 29 日", region:"上海" }
 ];
-function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => void }) {
+function PrototypeWorkspace({ onAskAgent, requirementId }: { onAskAgent: (prompt: string) => void; requirementId: string | null }) {
   const [customers, setCustomers] = useState(initialCustomers);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState("全部状态");
@@ -56,11 +57,85 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
   const [proposal, setProposal] = useState<{goal:string;scope:string;pages:string[];requirements:string[];risk:string;changes:string[];patch:PrototypePatch|null;status:"待确认"|"已应用"}|null>(null);
   const [appliedChange, setAppliedChange] = useState("");
   const [prototypeVersion, setPrototypeVersion] = useState(4);
+  const [prototypeParentId, setPrototypeParentId] = useState<string | null>(null);
+  const [prototypePersistence, setPrototypePersistence] = useState<"loading" | "ready" | "error">("loading");
+  const [prototypePersistenceError, setPrototypePersistenceError] = useState("");
   const [snapshots, setSnapshots] = useState<PrototypeSnapshot[]>([{version:"v0.4",note:"客户列表筛选与客户信息维护",time:"当前版本",data:initialCustomers,regionFilterEnabled:false}]);
   const [checks, setChecks] = useState(["页面可正常打开","关键词搜索可用","状态与负责人可组合筛选","详情页可返回列表"]);
   const [checkedItems, setCheckedItems] = useState<string[]>(["页面可正常打开","关键词搜索可用"]);
-  const saveSnapshot = () => { const next=prototypeVersion+1; setPrototypeVersion(next); setSnapshots([{version:"v0."+next,note:"保存当前原型快照",time:"刚刚",data:customers,regionFilterEnabled},...snapshots]); setPrototypePanel("versions"); };
-  const restoreSnapshot = (snapshot: PrototypeSnapshot) => { setCustomers(snapshot.data); setRegionFilterEnabled(snapshot.regionFilterEnabled); setRegion("全部地区"); setPrototypePanel("preview"); setPage("list"); };
+  useEffect(() => {
+    if (!requirementId) return;
+    let active = true;
+    const load = async () => {
+      try {
+        setPrototypePersistence("loading");
+        const parent = await sqlitePrototypeRepository.ensureForRequirement(requirementId, crypto.randomUUID(), new Date().toISOString());
+        const versions = await sqlitePrototypeRepository.listVersions(parent.id);
+        const restored: PrototypeSnapshot[] = [];
+        for (const version of versions) {
+          const dataAsset = version.assetManifest.find((asset) => asset.relativePath.endsWith("mock-data.json"));
+          if (!dataAsset) continue;
+          const bytes = await tauriAssetRepository.read(dataAsset.relativePath);
+          const snapshot = JSON.parse(new TextDecoder().decode(bytes)) as { data: Customer[]; regionFilterEnabled: boolean; note?: string };
+          restored.push({ id: version.id, version: "v0." + version.versionNumber, note: version.changeSummary || snapshot.note || "原型快照", time: new Date(version.createdAt).toLocaleString("zh-CN"), data: snapshot.data, regionFilterEnabled: snapshot.regionFilterEnabled });
+        }
+        if (!active) return;
+        setPrototypeParentId(parent.id);
+        if (restored.length) {
+          setSnapshots(restored);
+          setPrototypeVersion(Math.max(...versions.map((item) => item.versionNumber)));
+          const current = restored.find((item) => item.id === parent.currentVersionId) ?? restored[0];
+          setCustomers(current.data);
+          setRegionFilterEnabled(current.regionFilterEnabled);
+        }
+        setPrototypePersistence("ready");
+      } catch (error) {
+        if (!active) return;
+        setPrototypePersistence("error");
+        setPrototypePersistenceError(error instanceof Error ? error.message : String(error));
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [requirementId]);
+  const saveSnapshot = async (data: Customer[] = customers, regionEnabled: boolean = regionFilterEnabled, note = "保存当前原型快照") => {
+    if (!requirementId) return;
+    try {
+      setPrototypePersistence("loading");
+      const parent = prototypeParentId
+        ? { id: prototypeParentId }
+        : await sqlitePrototypeRepository.ensureForRequirement(requirementId, crypto.randomUUID(), new Date().toISOString());
+      const existing = await sqlitePrototypeRepository.listVersions(parent.id);
+      const next = Math.max(0, ...existing.map((item) => item.versionNumber)) + 1;
+      const versionId = crypto.randomUUID();
+      const payload = new TextEncoder().encode(JSON.stringify({ data, regionFilterEnabled: regionEnabled, note }));
+      const asset = await tauriAssetRepository.put(requirementId, versionId, "mock-data.json", payload);
+      const now = new Date().toISOString();
+      const version: PrototypeVersion = {
+        id: versionId, prototypeId: parent.id, versionNumber: next, changeSummary: note,
+        status: "draft", createdAt: now, createdBy: "user",
+        assetManifest: [{ relativePath: asset.relativePath, mediaType: "application/json", sizeBytes: asset.sizeBytes, sha256: asset.sha256 }],
+        entryPath: "mock-data.json",
+      };
+      await sqlitePrototypeRepository.appendVersion(parent.id, version);
+      setPrototypeParentId(parent.id);
+      setPrototypeVersion(next);
+      setSnapshots((current) => [{ id: versionId, version: "v0." + next, note, time: "刚刚", data, regionFilterEnabled: regionEnabled }, ...current]);
+      setPrototypePersistence("ready");
+      setPrototypePanel("versions");
+    } catch (error) {
+      setPrototypePersistence("error");
+      setPrototypePersistenceError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const restoreSnapshot = async (snapshot: PrototypeSnapshot) => {
+    setCustomers(snapshot.data);
+    setRegionFilterEnabled(snapshot.regionFilterEnabled);
+    setRegion("全部地区");
+    setPrototypePanel("preview");
+    setPage("list");
+    await saveSnapshot(snapshot.data, snapshot.regionFilterEnabled, "从 " + snapshot.version + " 恢复");
+  };
   const filtered = useMemo(() => customers.filter(c =>
     (c.name + c.company + c.phone).toLowerCase().includes(keyword.toLowerCase()) &&
     (status === "全部状态" || c.status === status) &&
@@ -112,12 +187,13 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
   const money = (n:number) => "¥" + n.toLocaleString("zh-CN");
   return <div className={`prototype-stage ${expanded?"prototype-expanded":""}`}>
     <div className="prototype-toolbar">
-      <div><span className="live-pill"><i/> 可交互预览</span><span>原型 v0.{prototypeVersion} · Mock 数据</span></div>
-      <div className="prototype-toolbar-actions"><button className="outline-btn" onClick={saveSnapshot}><Plus size={12}/> 保存版本</button><button className="outline-btn" onClick={()=>setPrototypePanel(prototypePanel==="versions"?"preview":"versions")}>版本记录</button><button className="outline-btn" onClick={()=>setPrototypePanel(prototypePanel==="checks"?"preview":"checks")}>检查清单</button><button className="outline-btn" onClick={()=>setPrototypePanel("proposal")}>提出修改</button><span className="prototype-page-tag">{page==="list"?"客户列表":page==="detail"?"客户详情":"编辑客户"}</span><button className="outline-btn" onClick={()=>setExpanded(!expanded)}><ArrowRight size={13}/>{expanded?"退出放大":"放大预览"}</button></div>
+      <div><span className="live-pill"><i/> 可交互预览</span><span>原型 v0.{prototypeVersion} · {prototypePersistence === "ready" ? "已持久化" : prototypePersistence === "loading" ? "持久化处理中" : "持久化异常"}</span></div>
+      <div className="prototype-toolbar-actions"><button className="outline-btn" disabled={prototypePersistence === "loading" || !requirementId} onClick={() => void saveSnapshot()}><Plus size={12}/> 保存版本</button><button className="outline-btn" onClick={()=>setPrototypePanel(prototypePanel==="versions"?"preview":"versions")}>版本记录</button><button className="outline-btn" onClick={()=>setPrototypePanel(prototypePanel==="checks"?"preview":"checks")}>检查清单</button><button className="outline-btn" onClick={()=>setPrototypePanel("proposal")}>提出修改</button><span className="prototype-page-tag">{page==="list"?"客户列表":page==="detail"?"客户详情":"编辑客户"}</span><button className="outline-btn" onClick={()=>setExpanded(!expanded)}><ArrowRight size={13}/>{expanded?"退出放大":"放大预览"}</button></div>
     </div>
     {prototypePanel==="versions" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型版本记录</strong><small>保存快照用于回溯，恢复版本不会覆盖历史记录。</small></div><button onClick={()=>setPrototypePanel("preview")}>返回预览</button></div>{snapshots.map(snapshot=><div className="prototype-version-row" key={snapshot.version}><div><b>{snapshot.version}</b><strong>{snapshot.note}</strong><small>{snapshot.time} · {snapshot.data.length} 条 Mock 客户记录</small></div><button onClick={()=>restoreSnapshot(snapshot)}>恢复此版本</button></div>)}</div>}
     {prototypePanel==="checks" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型交付检查</strong><small>逐项验证页面、交互与需求映射，检查状态仅记录在当前演示会话。</small></div><span>{checkedItems.length}/{checks.length} 已检查</span></div>{checks.map(item=><label className="prototype-check-row" key={item}><input type="checkbox" checked={checkedItems.includes(item)} onChange={e=>setCheckedItems(e.target.checked?[...checkedItems,item]:checkedItems.filter(x=>x!==item))}/><span>{item}</span></label>)}<button className="prototype-agent-check" onClick={()=>onAskAgent("请原型专家 Agent 按当前交付检查清单逐项检查页面、交互、异常状态和 PRD 映射，并列出未通过项。")}>让原型专家执行检查</button></div>}
     {prototypePanel==="proposal" && <div className="prototype-management-panel"><div className="prototype-panel-heading"><div><strong>原型修改提案</strong><small>描述你希望 Agent 修改什么；先分析影响，再由你决定是否应用。</small></div><button onClick={()=>setPrototypePanel("preview")}>返回预览</button></div><textarea className="prototype-change-input" value={changeRequest} onChange={e=>setChangeRequest(e.target.value)} placeholder="例如：客户列表增加地区筛选，并支持与状态、负责人组合使用。"/><div className="prototype-proposal-actions"><button className="prototype-agent-check" disabled={!changeRequest.trim()} onClick={analyzeChange}>分析修改影响</button></div>{proposal && <div className="prototype-proposal-result"><div className="prototype-proposal-title"><b>影响分析结果</b><span>{proposal.status}</span></div><div className="prototype-proposal-grid"><div><small>修改目标</small><strong>{proposal.goal}</strong></div><div><small>影响级别</small><strong>{proposal.scope}</strong></div><div><small>影响页面</small><strong>{proposal.pages.join("、")}</strong></div><div><small>关联需求</small><strong>{proposal.requirements.join("、")}</strong></div></div><div className="prototype-proposal-risk"><b>风险提示</b><p>{proposal.risk}</p></div><div className="prototype-proposal-risk"><b>拟变更内容</b>{proposal.changes.map(item=><p key={item}>· {item}</p>)}</div>{proposal.patch ? <div className="prototype-patch-card"><div><b>可应用补丁</b><span>{proposal.patch.operation}</span></div><small>目标：{proposal.patch.target}</small><p>{proposal.patch.summary}</p><div className="prototype-patch-diff"><section><small>修改前</small><p>{proposal.patch.before}</p></section><section><small>修改后</small><p>{proposal.patch.after}</p></section></div><small>验收：{proposal.patch.validation}</small></div> : <div className="prototype-patch-unsupported">当前提案没有匹配到可安全应用的补丁类型。可以保留提案，但暂不能自动修改原型；不会执行任意代码。</div>}{proposal.status==="待确认" ? <div className="prototype-proposal-actions"><button onClick={()=>{setProposal(null);setChangeRequest("");}}>暂不应用</button><button className="prototype-agent-check" disabled={!proposal.patch} onClick={applyProposal}>确认并应用补丁</button></div> : <p className="prototype-proposal-applied">补丁已应用并创建新版本。请继续检查受影响页面与交互。</p>}</div>}</div>}
+    {prototypePersistenceError && <div className="prototype-note">原型持久化失败：{prototypePersistenceError}</div>}
     <div className="prototype-frame">
       <div className="prototype-frame-bar"><div><i/><i/><i/></div><span>crm-demo.local / {page==="list"?"customers":page==="detail"?"customers/CUS-1008":"customers/edit"}</span><b>交互原型</b></div>
       <div className="crm-demo">
@@ -148,6 +224,7 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
 
 function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [requirementDbIds, setRequirementDbIds] = useState<Record<string, string>>({});
   const [persistenceStatus, setPersistenceStatus] = useState<"loading" | "saved" | "saving" | "error">("loading");
   const [persistenceError, setPersistenceError] = useState("");
   const [prdDocument, setPrdDocument] = useState<PRDDocument | null>(null);
@@ -225,6 +302,7 @@ function App() {
           setDesignVersionNumber(currentDesign.versionNumber);
         }
         setProjectId(project.id);
+        setRequirementDbIds(Object.fromEntries(records.map((item) => [item.key, item.id])));
         setRequirements(records.map((item) => ({
           id: item.key,
           title: item.title,
@@ -481,7 +559,7 @@ function App() {
               : prdView==="gaps" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>需求缺口与待确认项</h2><p>区分阻塞项、待确认项和建议完善项，不用单一完整度分数代替判断。</p></div></div><div className="gap-item gap-block"><span>阻塞项</span><div><strong>无</strong><p>当前没有阻止 PRD 继续推进的关键缺失信息。</p></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>客户状态是否允许多选？</strong><p>当前筛选规则按单选设计，需要确认是否支持同时选择多个状态。</p><button onClick={()=>setMessages([...messages,"请帮我分析客户状态筛选采用单选还是多选更合理，并列出影响。"])}>交给 Agent 分析</button></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>默认排序规则</strong><p>未明确首次进入列表时的默认排序字段与方向。</p><button onClick={()=>setMessages([...messages,"请分析客户列表默认排序规则，并提出建议供我确认。"])}>交给 Agent 分析</button></div></div><div className="gap-item gap-suggest"><span>建议完善</span><div><strong>空结果与异常反馈</strong><p>建议补充网络异常、无匹配结果和权限不足时的反馈规则。</p></div></div></div>
               : <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>PRD 版本记录</h2><p>确认后的版本作为基线，后续修改保留差异，不静默覆盖。</p></div><button className="outline-btn" onClick={()=>setMessages([...messages,"请产品 Agent 总结当前 PRD 相对上一版本的变化。"])}>分析版本差异</button></div>{prdVersions.map((version,index)=><div className="version-row" key={version.id}><div className="version-dot">{index===0?<Clock3 size={13}/>:<Check size={13}/>}</div><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button onClick={()=>{setPrdDocument(version.structuredContent);setPrdSummary(version.structuredContent.summary);setPrdBaseVersionId(version.id);setMessages([...messages,`已查看 PRD v${version.versionNumber}。恢复历史版本应另建版本，不覆盖历史记录。`]);}}>查看内容</button></div>)}</div>}
             </div> : <div className="prototype-content">
-              <PrototypeWorkspace onAskAgent={(prompt) => setMessages([...messages, prompt])} />
+              <PrototypeWorkspace requirementId={requirementDbIds[selectedId] ?? null} onAskAgent={(prompt) => setMessages([...messages, prompt])} />
             </div>}
 
           </section>
