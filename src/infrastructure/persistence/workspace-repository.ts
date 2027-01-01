@@ -166,4 +166,4 @@ export class SQLiteWorkspaceRepository {
       ...(row.restore_from_version_id ? { restoreFromVersionId: row.restore_from_version_id } : {}),
     } : null;
   }
-
+}
