@@ -807,6 +807,25 @@ function App() {
     }
   };
 
+
+  const importWorkspaceBackup = async (file?: File) => {
+    if (!file || backupBusy) return;
+    try {
+      setBackupBusy(true);
+      setBackupMessage("");
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== "object" || (parsed as { format?: string }).format !== "ai-product-workbench-backup-v1") {
+        throw new Error("文件不是受支持的工作区备份包。");
+      }
+      const message = await invoke<string>("stage_workspace_restore", { backup: parsed });
+      setBackupMessage(`${message} 当前工作区将在下次启动时切换；原数据会保留在恢复备份目录中。`);
+    } catch (error) {
+      setBackupMessage(`导入校验失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const selected = requirements.find(r => r.id === selectedId) ?? requirements[0];
   const filtered = useMemo(() => requirements.filter(r => (r.title + r.id + r.desc).toLowerCase().includes(query.toLowerCase())), [requirements, query]);
   const createRequirement = async () => {
@@ -1031,8 +1050,12 @@ function App() {
             {techVersions.map(version=><div className="version-row" key={version.id}><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button disabled={techSaving} onClick={()=>void restoreTechVersion(version)}>恢复为新版本</button></div>)}
             {techVersions.length===0&&<p>尚无已保存的技术配置版本。</p>}
             <div className="design-workspace" style={{display:"block",padding:20,marginTop:16}}>
-              <div className="design-section-head"><div><h3>项目数据备份</h3><p>导出 SQLite 数据库和独立文件资产，生成可携带的 JSON 备份包。</p></div><button className="primary-btn" disabled={backupBusy} onClick={()=>void exportWorkspaceBackup()}>{backupBusy?"正在打包…":"导出完整备份"}</button></div>
-              <p className="prototype-note">备份文件包含项目元数据、需求、PRD、版本记录、会话、任务及文件资产。当前提供完整导出；跨设备恢复与备份导入仍在建设中。</p>
+              <div className="design-section-head"><div><h3>项目数据备份</h3><p>导出 SQLite 数据库和独立文件资产，生成可携带的 JSON 备份包。</p></div><button className="primary-btn" disabled={backupBusy} onClick={()=>void exportWorkspaceBackup()}>{backupBusy?"正在处理…":"导出完整备份"}</button></div>
+              <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",marginTop:12}}>
+                <label className="outline-btn" style={{cursor:backupBusy?"wait":"pointer",opacity:backupBusy?0.6:1}}>选择备份文件导入<input type="file" accept=".json,application/json" disabled={backupBusy} style={{display:"none"}} onChange={event=>{const file=event.currentTarget.files?.[0];void importWorkspaceBackup(file);event.currentTarget.value="";}}/></label>
+                <span className="prototype-note">先校验数据库完整性与资产路径，再暂存恢复；重启应用后切换数据。</span>
+              </div>
+              <p className="prototype-note">应用恢复时会将当前数据库和资产目录保留为恢复前备份。请勿在暂存后、重启前继续修改工作区，以免这些修改未包含在待恢复数据中。</p>
               {backupMessage&&<p role="status">{backupMessage}</p>}
             </div>
             <div className="design-bottom-bar"><span><CheckCircle2 size={13}/> 技术配置将作为后续 Agent 生成与执行的项目约束</span><button className="primary-btn" disabled={techSaving || !projectId} onClick={()=>void saveTechConfig()}>{techSaving?"保存中…":"保存技术配置"} <ArrowRight size={13}/></button></div>
