@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, TransactionBehavior};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
@@ -50,7 +50,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
 fn save_current_project(app: AppHandle, project: ProjectInput) -> Result<(), String> {
     let mut connection = Connection::open(database_path(&app)?).map_err(|error| error.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|error| error.to_string())?;
-    let transaction = connection.transaction().map_err(|error| error.to_string())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|error| error.to_string())?;
     transaction.execute(
         "INSERT INTO projects (id, name, description, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -65,7 +65,7 @@ fn save_current_project(app: AppHandle, project: ProjectInput) -> Result<(), Str
 }
 
 #[tauri::command]
-fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), String> {
+fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<i64, String> {
     let mut connection = Connection::open(database_path(&app)?).map_err(|error| error.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|error| error.to_string())?;
     let transaction = connection.transaction().map_err(|error| error.to_string())?;
@@ -80,13 +80,18 @@ fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), 
         params![input.requirement_id],
         |row| row.get(0),
     ).map_err(|error| error.to_string())?;
+    let actual_version_number: i64 = transaction.query_row(
+        "SELECT COALESCE(MAX(version_number), 0) + 1 FROM prd_versions WHERE prd_id = ?1",
+        params![resolved_prd_id],
+        |row| row.get(0),
+    ).map_err(|error| error.to_string())?;
     transaction.execute(
         "INSERT INTO prd_versions
          (id, prd_id, version_number, change_summary, status, structured_json,
           markdown_content, created_at, created_by, restore_from_version_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
-            input.version_id, resolved_prd_id, input.version_number,
+            input.version_id, resolved_prd_id, actual_version_number,
             input.change_summary, input.status, input.structured_json,
             input.markdown_content, input.created_at, input.created_by,
             input.restore_from_version_id,
@@ -100,7 +105,8 @@ fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), 
         "UPDATE requirements SET current_prd_version_id = ?1, updated_at = ?2 WHERE id = ?3",
         params![input.version_id, input.created_at, input.requirement_id],
     ).map_err(|error| error.to_string())?;
-    transaction.commit().map_err(|error| error.to_string())
+    transaction.commit().map_err(|error| error.to_string())?;
+    Ok(actual_version_number)
 }
 
 #[derive(Debug, Deserialize)]
@@ -123,10 +129,9 @@ fn json_number(value: &serde_json::Value, key: &str) -> Result<i64, String> {
 }
 
 #[tauri::command]
-fn append_artifact_version(app: AppHandle, input: AppendArtifactVersionInput) -> Result<(), String> {
+fn append_artifact_version(app: AppHandle, input: AppendArtifactVersionInput) -> Result<i64, String> {
     let v = &input.version;
     let version_id = json_string(v, "id")?;
-    let version_number = json_number(v, "versionNumber")?;
     let change_summary = json_string(v, "changeSummary")?;
     let status = json_string(v, "status")?;
     let created_at = json_string(v, "createdAt")?;
@@ -134,7 +139,15 @@ fn append_artifact_version(app: AppHandle, input: AppendArtifactVersionInput) ->
     let restore_from = json_optional_string(v, "restoreFromVersionId");
     let mut connection = Connection::open(database_path(&app)?).map_err(|e| e.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
-    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let (table, parent_column) = match input.kind.as_str() {
+        "prototype" => ("prototype_versions", "prototype_id"),
+        "designSystem" => ("design_system_versions", "design_system_id"),
+        "techConfig" => ("tech_config_versions", "tech_config_id"),
+        _ => return Err("不支持的产物类型".to_string()),
+    };
+    let query = format!("SELECT COALESCE(MAX(version_number), 0) + 1 FROM {table} WHERE {parent_column} = ?1");
+    let version_number: i64 = tx.query_row(&query, params![input.parent_id], |row| row.get(0)).map_err(|e| e.to_string())?;
     match input.kind.as_str() {
         "prototype" => {
             let manifest = serde_json::to_string(v.get("assetManifest").ok_or("缺少 assetManifest")?).map_err(|e|e.to_string())?;
