@@ -331,6 +331,19 @@ fn export_workspace_backup(app: AppHandle) -> Result<WorkspaceBackup, String> {
 }
 
 
+
+fn validate_backup_asset_path(raw: &str) -> Result<PathBuf, String> {
+    let path = Path::new(raw);
+    if raw.is_empty()
+        || raw.contains('\\0')
+        || raw.contains('\\\\')
+        || path.components().any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err(format!("备份包含不安全的资产路径：{raw}"));
+    }
+    Ok(path.to_path_buf())
+}
+
 #[tauri::command]
 fn stage_workspace_restore(app: AppHandle, backup: WorkspaceBackup) -> Result<String, String> {
     if backup.format != "ai-product-workbench-backup-v1" {
@@ -375,15 +388,16 @@ fn stage_workspace_restore(app: AppHandle, backup: WorkspaceBackup) -> Result<St
 
     let mut seen = HashSet::new();
     for asset in &backup.assets {
-        let relative = Path::new(&asset.relative_path);
-        if asset.relative_path.is_empty()
-            || asset.relative_path.contains('\0')
-            || asset.relative_path.contains('\\')
-            || relative.components().any(|component| !matches!(component, Component::Normal(_)))
-            || !seen.insert(asset.relative_path.clone())
-        {
+        let relative = match validate_backup_asset_path(&asset.relative_path) {
+            Ok(path) => path,
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(error);
+            }
+        };
+        if !seen.insert(asset.relative_path.clone()) {
             let _ = std::fs::remove_dir_all(&staging);
-            return Err(format!("备份包含不安全或重复的资产路径：{}", asset.relative_path));
+            return Err(format!("备份包含重复的资产路径：{}", asset.relative_path));
         }
         let destination = staging.join("assets").join(relative);
         if let Some(parent) = destination.parent() {
@@ -504,6 +518,15 @@ mod tests {
         assert_eq!(project_count, 1);
     }
 
+ 
+    #[test]
+    fn backup_asset_paths_reject_traversal_and_accept_nested_files() {
+        assert!(validate_backup_asset_path("requirement/version/file.json").is_ok());
+        assert!(validate_backup_asset_path("../outside.txt").is_err());
+        assert!(validate_backup_asset_path("/absolute/file.txt").is_err());
+        assert!(validate_backup_asset_path("folder\\\\outside.txt").is_err());
+        assert!(validate_backup_asset_path("").is_err());
+    }
     #[test]
     fn version_numbers_are_allocated_sequentially_inside_transaction() {
         let mut connection = Connection::open_in_memory().unwrap();
