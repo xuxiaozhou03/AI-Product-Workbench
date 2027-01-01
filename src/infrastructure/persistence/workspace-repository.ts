@@ -107,6 +107,7 @@ export class SQLiteWorkspaceRepository {
     prdId: string,
     version: PRDVersion,
   ): Promise<void> {
+    await getDatabase();
     await invoke("append_prd_version", {
       input: {
         requirementId,
@@ -121,7 +122,7 @@ export class SQLiteWorkspaceRepository {
         createdBy: version.createdBy,
         restoreFromVersionId: version.restoreFromVersionId ?? null,
       },
-    });;
+    });
   }
 }
 
