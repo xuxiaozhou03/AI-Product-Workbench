@@ -196,11 +196,8 @@ export class SQLitePrototypeRepository implements PrototypeRepository {
   }
   async appendVersion(id:string,v:PrototypeVersion):Promise<void> {
     if(v.prototypeId!==id) throw new Error("原型版本归属与保存目标不一致");
-    const db=await getDatabase();
-    await db.execute("INSERT INTO prototype_versions(id,prototype_id,version_number,change_summary,status,asset_manifest_json,entry_path,prd_version_id,design_system_version_id,tech_config_version_id,validation_summary,created_at,created_by,restore_from_version_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
-      [v.id,id,v.versionNumber,v.changeSummary,v.status,JSON.stringify(v.assetManifest),v.entryPath,v.prdVersionId??null,v.designSystemVersionId??null,v.techConfigVersionId??null,v.validationSummary??null,v.createdAt,v.createdBy,v.restoreFromVersionId??null]);
-    await db.execute("UPDATE prototypes SET current_version_id=$1,updated_at=$2 WHERE id=$3",[v.id,v.createdAt,id]);
-  }
+    await getDatabase();
+    await invoke("append_artifact_version",{input:{kind:"prototype",parentId:id,scopeId:"",version:v}});
 }
 
 export class SQLiteDesignSystemRepository implements DesignSystemRepository {
@@ -221,11 +218,8 @@ export class SQLiteDesignSystemRepository implements DesignSystemRepository {
   }
   async appendVersion(id:string,v:DesignSystemVersion):Promise<void> {
     if(v.designSystemId!==id) throw new Error("设计规范版本归属与保存目标不一致");
-    const db=await getDatabase();
-    await db.execute("INSERT INTO design_system_versions(id,design_system_id,version_number,change_summary,status,structured_content_json,source_refs_json,created_at,created_by,restore_from_version_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-      [v.id,id,v.versionNumber,v.changeSummary,v.status,JSON.stringify(v.structuredContent),JSON.stringify(v.sourceRefs),v.createdAt,v.createdBy,v.restoreFromVersionId??null]);
-    await db.execute("UPDATE design_systems SET current_version_id=$1,updated_at=$2 WHERE id=$3",[v.id,v.createdAt,id]);
-  }
+    await getDatabase();
+    await invoke("append_artifact_version",{input:{kind:"designSystem",parentId:id,scopeId:"",version:v}});
 }
 
 export class SQLiteTechConfigRepository implements TechConfigRepository {
@@ -246,11 +240,8 @@ export class SQLiteTechConfigRepository implements TechConfigRepository {
   }
   async appendVersion(id:string,v:TechConfigVersion):Promise<void> {
     if(v.techConfigId!==id) throw new Error("技术配置版本归属与保存目标不一致");
-    const db=await getDatabase();
-    await db.execute("INSERT INTO tech_config_versions(id,tech_config_id,version_number,change_summary,status,structured_content_json,created_at,created_by,restore_from_version_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-      [v.id,id,v.versionNumber,v.changeSummary,v.status,JSON.stringify(v.structuredContent),v.createdAt,v.createdBy,v.restoreFromVersionId??null]);
-    await db.execute("UPDATE tech_configs SET current_version_id=$1,updated_at=$2 WHERE id=$3",[v.id,v.createdAt,id]);
-  }
+    await getDatabase();
+    await invoke("append_artifact_version",{input:{kind:"techConfig",parentId:id,scopeId:"",version:v}});
 }
 
 export const sqlitePrototypeRepository = new SQLitePrototypeRepository();
