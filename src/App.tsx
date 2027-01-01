@@ -29,7 +29,6 @@ const GridIcon = Layers3;\nfunction App() {
   const [confirmedUnits, setConfirmedUnits] = useState<string[]>(["FR-001"]);
   const [expandedUnit, setExpandedUnit] = useState("FR-001");
   const [prdEditMode, setPrdEditMode] = useState(false);
-  const [prdNotes, setPrdNotes] = useState("支持按客户名称或手机号进行模糊匹配，输入后可主动搜索。");
   const [chat, setChat] = useState("");
   const [messages, setMessages] = useState(["我已经梳理了客户列表的核心需求。接下来可以继续补充筛选规则，或让我生成对应页面原型。"]);
   const [showCreate, setShowCreate] = useState(false);
@@ -141,7 +140,7 @@ const GridIcon = Layers3;\nfunction App() {
               {[{id:"overview",label:"规范总览",icon:Layers3},{id:"tokens",label:"基础变量",icon:Palette},{id:"components",label:"组件规范",icon:GridIcon},{id:"interaction",label:"交互与动效",icon:MousePointer2},{id:"responsive",label:"响应式与适配",icon:Smartphone}].map(item=><button key={item.id} className={designTab===item.id?"design-nav-active":""} onClick={()=>setDesignTab(item.id as typeof designTab)}><item.icon size={15}/>{item.label}<ChevronRight size={13}/></button>)}
               <div className="design-nav-divider"/>
               <div className="design-nav-title">资料来源 <button onClick={()=>setShowImport(true)}><Plus size={13}/></button></div>
-              {sources.map((source,i)=><div className="source-item" key={source}><FileText size={13}/><span>{source}</span><CheckCircle2 size={12}/></div>)}
+              {sources.map(source=><div className="source-item" key={source}><FileText size={13}/><span>{source}</span><CheckCircle2 size={12}/></div>)}
               <button className="source-add" onClick={()=>setShowImport(true)}><Plus size={13}/> 添加资料</button>
             </aside>
             <section className="design-workspace">
