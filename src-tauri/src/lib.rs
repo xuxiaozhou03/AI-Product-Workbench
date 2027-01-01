@@ -103,6 +103,65 @@ fn append_prd_version(app: AppHandle, input: SavePrdVersionInput) -> Result<(), 
     transaction.commit().map_err(|error| error.to_string())
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppendArtifactVersionInput {
+    kind: String,
+    parent_id: String,
+    scope_id: String,
+    version: serde_json::Value,
+}
+
+fn json_string(value: &serde_json::Value, key: &str) -> Result<String, String> {
+    value.get(key).and_then(|v| v.as_str()).map(str::to_owned)
+        .ok_or_else(|| format!("版本字段缺失或类型错误：{key}"))
+}
+fn json_optional_string(value: &serde_json::Value, key: &str) -> Option<String> {
+    value.get(key).and_then(|v| v.as_str()).map(str::to_owned)
+}
+fn json_number(value: &serde_json::Value, key: &str) -> Result<i64, String> {
+    value.get(key).and_then(|v| v.as_i64()).ok_or_else(|| format!("版本字段缺失或类型错误：{key}"))
+}
+
+#[tauri::command]
+fn append_artifact_version(app: AppHandle, input: AppendArtifactVersionInput) -> Result<(), String> {
+    let v = &input.version;
+    let version_id = json_string(v, "id")?;
+    let version_number = json_number(v, "versionNumber")?;
+    let change_summary = json_string(v, "changeSummary")?;
+    let status = json_string(v, "status")?;
+    let created_at = json_string(v, "createdAt")?;
+    let created_by = json_string(v, "createdBy")?;
+    let restore_from = json_optional_string(v, "restoreFromVersionId");
+    let mut connection = Connection::open(database_path(&app)?).map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    match input.kind.as_str() {
+        "prototype" => {
+            tx.execute("INSERT INTO prototypes(id,requirement_id,current_version_id,created_at,updated_at) VALUES(?1,?2,NULL,?3,?3) ON CONFLICT(requirement_id) DO NOTHING", params![input.parent_id,input.scope_id,created_at]).map_err(|e|e.to_string())?;
+            let manifest = serde_json::to_string(v.get("assetManifest").ok_or("缺少 assetManifest")?).map_err(|e|e.to_string())?;
+            tx.execute("INSERT INTO prototype_versions(id,prototype_id,version_number,change_summary,status,asset_manifest_json,entry_path,prd_version_id,design_system_version_id,tech_config_version_id,validation_summary,created_at,created_by,restore_from_version_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                params![version_id,input.parent_id,version_number,change_summary,status,manifest,json_string(v,"entryPath")?,json_optional_string(v,"prdVersionId"),json_optional_string(v,"designSystemVersionId"),json_optional_string(v,"techConfigVersionId"),json_optional_string(v,"validationSummary"),created_at,created_by,restore_from]).map_err(|e|e.to_string())?;
+            tx.execute("UPDATE prototypes SET current_version_id=?1,updated_at=?2 WHERE id=?3",params![version_id,created_at,input.parent_id]).map_err(|e|e.to_string())?;
+        },
+        "designSystem" => {
+            tx.execute("INSERT INTO design_systems(id,project_id,current_version_id,created_at,updated_at) VALUES(?1,?2,NULL,?3,?3) ON CONFLICT(project_id) DO NOTHING",params![input.parent_id,input.scope_id,created_at]).map_err(|e|e.to_string())?;
+            let content=serde_json::to_string(v.get("structuredContent").ok_or("缺少 structuredContent")?).map_err(|e|e.to_string())?;
+            let refs=serde_json::to_string(v.get("sourceRefs").ok_or("缺少 sourceRefs")?).map_err(|e|e.to_string())?;
+            tx.execute("INSERT INTO design_system_versions(id,design_system_id,version_number,change_summary,status,structured_content_json,source_refs_json,created_at,created_by,restore_from_version_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![version_id,input.parent_id,version_number,change_summary,status,content,refs,created_at,created_by,restore_from]).map_err(|e|e.to_string())?;
+            tx.execute("UPDATE design_systems SET current_version_id=?1,updated_at=?2 WHERE id=?3",params![version_id,created_at,input.parent_id]).map_err(|e|e.to_string())?;
+        },
+        "techConfig" => {
+            tx.execute("INSERT INTO tech_configs(id,project_id,current_version_id,created_at,updated_at) VALUES(?1,?2,NULL,?3,?3) ON CONFLICT(project_id) DO NOTHING",params![input.parent_id,input.scope_id,created_at]).map_err(|e|e.to_string())?;
+            let content=serde_json::to_string(v.get("structuredContent").ok_or("缺少 structuredContent")?).map_err(|e|e.to_string())?;
+            tx.execute("INSERT INTO tech_config_versions(id,tech_config_id,version_number,change_summary,status,structured_content_json,created_at,created_by,restore_from_version_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![version_id,input.parent_id,version_number,change_summary,status,content,created_at,created_by,restore_from]).map_err(|e|e.to_string())?;
+            tx.execute("UPDATE tech_configs SET current_version_id=?1,updated_at=?2 WHERE id=?3",params![version_id,created_at,input.parent_id]).map_err(|e|e.to_string())?;
+        },
+        _ => return Err("不支持的产物类型".to_string()),
+    }
+    tx.commit().map_err(|e|e.to_string())
+}
+
 fn safe_asset_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let candidate = Path::new(relative);
     if candidate.as_os_str().is_empty()
@@ -219,6 +278,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             save_current_project,
             append_prd_version,
+            append_artifact_version,
             write_asset,
             read_asset,
             cleanup_temporary_assets
