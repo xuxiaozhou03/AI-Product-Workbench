@@ -505,12 +505,6 @@ function App() {
         projectId ? sqliteDesignSystemRepository.getByProject(projectId) : Promise.resolve(null),
         projectId ? sqliteTechConfigRepository.getByProject(projectId) : Promise.resolve(null),
       ]);
-      const [prdVersions, prototypeVersions, designVersions, techVersions] = await Promise.all([
-        prd ? sqliteWorkspaceRepository.listPRDVersions(prd.id) : Promise.resolve([]),
-        prototype ? sqlitePrototypeRepository.listVersions(prototype.id) : Promise.resolve([]),
-        designSystem ? sqliteDesignSystemRepository.listVersions(designSystem.id) : Promise.resolve([]),
-        techConfig ? sqliteTechConfigRepository.listVersions(techConfig.id) : Promise.resolve([]),
-      ]);
       const run: AgentRun = {
         id: crypto.randomUUID(),
         requirementId,
@@ -532,7 +526,20 @@ function App() {
       setMessages((current) => [...current, `已登记 Agent 任务（待执行）：${prompt}`]);
       setPersistenceStatus("saved");
       setPersistenceError("");
-      void prdVersions; void prototypeVersions; void designVersions; void techVersions;
+    } catch (error) {
+      setPersistenceStatus("error");
+      setPersistenceError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const cancelQueuedAgentRun = async (run: AgentRun) => {
+    if (run.status !== "queued") return;
+    const cancelled: AgentRun = { ...run, status: "cancelled", finishedAt: new Date().toISOString() };
+    try {
+      await sqliteAgentRunRepository.update(cancelled);
+      setAgentRuns((current) => current.map((item) => item.id === run.id ? cancelled : item));
+      setPersistenceStatus("saved");
+      setPersistenceError("");
     } catch (error) {
       setPersistenceStatus("error");
       setPersistenceError(error instanceof Error ? error.message : String(error));
@@ -802,7 +809,7 @@ function App() {
                   <ReactMarkdown>{renderPRDMarkdown(prdDocument)}</ReactMarkdown>
                 ) : <p>正在加载结构化 PRD…</p>}
               </div>
-              : prdView==="units" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>可追踪需求单元</h2><p>每条需求单元可独立确认，并映射到原型页面和交互。{unitsLoading ? " 正在读取本地记录…" : " 确认状态已接入 SQLite。"}</p></div><button className="outline-btn" onClick={()=>void queueAgentTask("将当前 PRD 拆解为更细的可追踪需求单元。","product","decompose_requirement_units")}><Sparkles size={13}/> Agent 拆解</button></div><div className="gap-item"><span>Agent 任务队列</span><div><strong>{agentRunsLoading ? "正在读取…" : `${agentRuns.length} 条任务记录`}</strong><p>当前仅登记任务与输入版本基线；没有连接真实模型，不会伪报运行成功。</p>{agentRuns.slice(0,3).map(run=><small key={run.id} style={{display:"block",marginTop:6}}>{run.taskType} · {run.status==="queued"?"待执行":run.status} · {new Date(run.createdAt).toLocaleString("zh-CN")}</small>)}</div></div>{[{id:"FR-001",name:"关键词搜索",desc:"用户输入客户名称或手机号后，系统按关键词匹配客户记录。",accept:"输入关键词并提交后，列表仅展示匹配记录；无结果时展示空状态。",page:"客户列表 · 搜索区",state:"已确认"},{id:"FR-002",name:"状态筛选",desc:"用户可按客户状态筛选列表，支持单选状态条件。",accept:"选择状态后列表更新；清除条件后恢复完整列表。",page:"客户列表 · 筛选区",state:"待确认"},{id:"FR-003",name:"组合筛选与重置",desc:"关键词、状态和负责人条件可组合生效，并支持一次性重置。",accept:"多条件按 AND 关系过滤；重置后恢复默认查询。",page:"客户列表 · 筛选区",state:"待确认"}].map(unit=><div className="unit-card" key={unit.id}><button className="unit-card-head" onClick={()=>setExpandedUnit(expandedUnit===unit.id?"":unit.id)}><span className="unit-id">{unit.id}</span><strong>{unit.name}</strong><span className={confirmedUnits.includes(unit.id)?"unit-confirmed":"unit-pending"}>{confirmedUnits.includes(unit.id)?"已确认":"待确认"}</span><ChevronDown size={14}/></button>{expandedUnit===unit.id&&<div className="unit-card-body"><p>{unit.desc}</p><div><b>验收标准</b><span>{unit.accept}</span></div><div><b>原型映射</b><span>{unit.page}</span></div><div className="unit-actions"><button onClick={()=>void queueAgentTask(`检查 ${unit.id}「${unit.name}」的边界和异常规则。`,"product","review_requirement_unit")}>让 Agent 检查</button>{confirmedUnits.includes(unit.id)?<button onClick={()=>void updateUnitConfirmation(unit.id,false)}>撤销确认</button>:<button className="confirm-link" onClick={()=>void updateUnitConfirmation(unit.id,true)}><Check size={12}/> 确认需求单元</button>}</div></div>}</div>)}</div>
+              : prdView==="units" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>可追踪需求单元</h2><p>每条需求单元可独立确认，并映射到原型页面和交互。{unitsLoading ? " 正在读取本地记录…" : " 确认状态已接入 SQLite。"}</p></div><button className="outline-btn" onClick={()=>void queueAgentTask("将当前 PRD 拆解为更细的可追踪需求单元。","product","decompose_requirement_units")}><Sparkles size={13}/> Agent 拆解</button></div><div className="gap-item"><span>Agent 任务队列</span><div><strong>{agentRunsLoading ? "正在读取…" : `${agentRuns.length} 条任务记录`}</strong><p>当前仅登记任务与输入版本基线；没有连接真实模型，不会伪报运行成功。</p>{agentRuns.slice(0,5).map(run=><div key={run.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginTop:6}}><small>{run.taskType} · {run.status==="queued"?"待执行":run.status==="cancelled"?"已取消":run.status} · {new Date(run.createdAt).toLocaleString("zh-CN")}</small>{run.status==="queued"&&<button className="confirm-link" onClick={()=>void cancelQueuedAgentRun(run)}>取消任务</button>}</div>)}</div></div>{[{id:"FR-001",name:"关键词搜索",desc:"用户输入客户名称或手机号后，系统按关键词匹配客户记录。",accept:"输入关键词并提交后，列表仅展示匹配记录；无结果时展示空状态。",page:"客户列表 · 搜索区",state:"已确认"},{id:"FR-002",name:"状态筛选",desc:"用户可按客户状态筛选列表，支持单选状态条件。",accept:"选择状态后列表更新；清除条件后恢复完整列表。",page:"客户列表 · 筛选区",state:"待确认"},{id:"FR-003",name:"组合筛选与重置",desc:"关键词、状态和负责人条件可组合生效，并支持一次性重置。",accept:"多条件按 AND 关系过滤；重置后恢复默认查询。",page:"客户列表 · 筛选区",state:"待确认"}].map(unit=><div className="unit-card" key={unit.id}><button className="unit-card-head" onClick={()=>setExpandedUnit(expandedUnit===unit.id?"":unit.id)}><span className="unit-id">{unit.id}</span><strong>{unit.name}</strong><span className={confirmedUnits.includes(unit.id)?"unit-confirmed":"unit-pending"}>{confirmedUnits.includes(unit.id)?"已确认":"待确认"}</span><ChevronDown size={14}/></button>{expandedUnit===unit.id&&<div className="unit-card-body"><p>{unit.desc}</p><div><b>验收标准</b><span>{unit.accept}</span></div><div><b>原型映射</b><span>{unit.page}</span></div><div className="unit-actions"><button onClick={()=>void queueAgentTask(`检查 ${unit.id}「${unit.name}」的边界和异常规则。`,"product","review_requirement_unit")}>让 Agent 检查</button>{confirmedUnits.includes(unit.id)?<button onClick={()=>void updateUnitConfirmation(unit.id,false)}>撤销确认</button>:<button className="confirm-link" onClick={()=>void updateUnitConfirmation(unit.id,true)}><Check size={12}/> 确认需求单元</button>}</div></div>}</div>)}</div>
               : prdView==="gaps" ? <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>需求缺口与待确认项</h2><p>区分阻塞项、待确认项和建议完善项，不用单一完整度分数代替判断。</p></div></div><div className="gap-item gap-block"><span>阻塞项</span><div><strong>无</strong><p>当前没有阻止 PRD 继续推进的关键缺失信息。</p></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>客户状态是否允许多选？</strong><p>当前筛选规则按单选设计，需要确认是否支持同时选择多个状态。</p><button onClick={()=>void queueAgentTask("分析客户状态筛选采用单选还是多选更合理，并列出影响。","product","analyze_open_question")}>交给 Agent 分析</button></div></div><div className="gap-item gap-review"><span>待确认项</span><div><strong>默认排序规则</strong><p>未明确首次进入列表时的默认排序字段与方向。</p><button onClick={()=>void queueAgentTask("分析客户列表默认排序规则，并提出建议供我确认。","product","analyze_open_question")}>交给 Agent 分析</button></div></div><div className="gap-item gap-suggest"><span>建议完善</span><div><strong>空结果与异常反馈</strong><p>建议补充网络异常、无匹配结果和权限不足时的反馈规则。</p></div></div></div>
               : <div className="prd-detail-view"><div className="prd-view-heading"><div><h2>PRD 版本记录</h2><p>确认后的版本作为基线，后续修改保留差异，不静默覆盖。</p></div><button className="outline-btn" onClick={()=>setMessages([...messages,"请产品 Agent 总结当前 PRD 相对上一版本的变化。"])}>分析版本差异</button></div>{prdVersions.map((version,index)=><div className="version-row" key={version.id}><div className="version-dot">{index===0?<Clock3 size={13}/>:<Check size={13}/>}</div><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button onClick={()=>{setPrdDocument(version.structuredContent);setPrdSummary(version.structuredContent.summary);setPrdBaseVersionId(version.id);setMessages([...messages,`已查看 PRD v${version.versionNumber}。恢复历史版本应另建版本，不覆盖历史记录。`]);}}>查看内容</button></div>)}</div>}
             </div> : <div className="prototype-content">
