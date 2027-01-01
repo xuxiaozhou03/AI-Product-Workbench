@@ -1,4 +1,3 @@
-import type Database from "@tauri-apps/plugin-sql";
 import type { PRDVersion, Project, Requirement } from "../../domain/model";
 import { executeInTransaction, getDatabase } from "./sqlite";
 
