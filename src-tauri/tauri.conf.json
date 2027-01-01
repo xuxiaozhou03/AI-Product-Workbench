@@ -20,7 +20,16 @@
         "center": true
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
+  },
+  "plugins": {
+    "sql": {
+      "preload": [
+        "sqlite:workbench.db"
+      ]
+    }
   },
   "bundle": {
     "active": true,
