@@ -168,14 +168,16 @@ function PrototypeWorkspace({ onAskAgent, requirementId }: { onAskAgent: (prompt
     const patch:PrototypePatch|null = /地区/.test(goal) ? {operation:"enable_region_filter",target:"CustomerList.filters",summary:"在客户列表筛选栏增加地区下拉框，并纳入现有组合筛选逻辑。",before:"仅支持关键词、客户状态、负责人筛选。",after:"新增地区筛选（上海、北京、杭州、深圳），与现有条件按 AND 关系组合。",validation:"切换地区后列表结果同步变化；与状态、负责人、关键词组合筛选；重置恢复全部地区。"} : null;
     setProposal({goal,scope,pages,requirements,risk,changes:[`目标：${goal}`,`影响范围：${pages.join("、")}`,`保留现有客户数据、导航结构及未涉及交互`],patch,status:"待确认"});
   };
-  const applyProposal = () => {
+  const applyProposal = async () => {
     if (!proposal || proposal.status !== "待确认" || !proposal.patch) return;
+    await saveSnapshot(customers, regionFilterEnabled, "应用修改前自动保存");
     const next = prototypeVersion + 1;
     setSnapshots([{version:"v0."+prototypeVersion+"-修改前",note:"应用修改前自动保存",time:"刚刚",data:customers,regionFilterEnabled},...snapshots]);
     if (proposal.patch.operation === "enable_region_filter") {
       setRegionFilterEnabled(true);
       setChecks(current => current.includes("地区筛选可用") ? current : [...current,"地区筛选可用"]);
     }
+    await saveSnapshot(customers, true, "应用修改提案：" + proposal.goal);
     setPrototypeVersion(next);
     setAppliedChange(proposal.goal);
     setProposal({...proposal,status:"已应用"});
