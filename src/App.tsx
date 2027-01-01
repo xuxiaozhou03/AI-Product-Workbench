@@ -263,9 +263,11 @@ function App() {
   const [sources, setSources] = useState(["品牌视觉规范.pdf", "现有 Web 组件库"]);
   const [confirmedSpecs, setConfirmedSpecs] = useState<string[]>(["color-primary", "radius-card"]);
   const [designVersionNumber, setDesignVersionNumber] = useState(0);
+  const [designVersions, setDesignVersions] = useState<DesignSystemVersion[]>([]);
   const [designSaving, setDesignSaving] = useState(false);
   const [techConfig, setTechConfig] = useState({ frontend: "React 19 + Vite", desktop: "Tauri 2", styling: "Tailwind CSS 4", language: "TypeScript", database: "SQLite", assetStorage: "本地文件资产目录", packageManager: "pnpm", notes: "单机优先；结构化 JSON 为 PRD 事实源，Markdown 为阅读呈现。" });
   const [techVersionNumber, setTechVersionNumber] = useState(0);
+  const [techVersions, setTechVersions] = useState<TechConfigVersion[]>([]);
   const [techSaving, setTechSaving] = useState(false);
   useEffect(() => {
     let active = true;
@@ -306,9 +308,11 @@ function App() {
         const designParent = await sqliteDesignSystemRepository.ensureForProject(project.id, crypto.randomUUID(), new Date().toISOString());
         const designVersions = await sqliteDesignSystemRepository.listVersions(designParent.id);
         const currentDesign = designVersions.find((item) => item.id === designParent.currentVersionId) ?? designVersions[0];
+        setDesignVersions(designVersions);
         const techParent = await sqliteTechConfigRepository.ensureForProject(project.id, crypto.randomUUID(), new Date().toISOString());
         const techVersions = await sqliteTechConfigRepository.listVersions(techParent.id);
         const currentTech = techVersions.find((item) => item.id === techParent.currentVersionId) ?? techVersions[0];
+        setTechVersions(techVersions);
         if (!active) return;
         if (currentDesign) {
           const content = currentDesign.structuredContent;
@@ -692,6 +696,7 @@ function App() {
       };
       const assignedVersion = await sqliteDesignSystemRepository.appendVersion(parent.id, version);
       setDesignVersionNumber(assignedVersion);
+      setDesignVersions((current) => [{ ...version, versionNumber: assignedVersion }, ...current]);
       setPersistenceStatus("saved");
       setPersistenceError("");
       setMessages((current) => [...current, `设计规范已保存为 v${assignedVersion}，共 ${confirmedSpecs.length}/8 项确认。`]);
@@ -722,6 +727,7 @@ function App() {
       };
       const assignedVersion = await sqliteTechConfigRepository.appendVersion(parent.id, version);
       setTechVersionNumber(assignedVersion);
+      setTechVersions((current) => [{ ...version, versionNumber: assignedVersion }, ...current]);
       setPersistenceStatus("saved");
       setPersistenceError("");
       setMessages((current) => [...current, `项目技术配置已保存为 v${assignedVersion}。`]);
@@ -731,6 +737,47 @@ function App() {
     } finally {
       setTechSaving(false);
     }
+  };
+
+  const restoreDesignVersion = async (source: DesignSystemVersion) => {
+    if (!projectId || designSaving) return;
+    try {
+      setDesignSaving(true);
+      const now = new Date().toISOString();
+      const parent = await sqliteDesignSystemRepository.ensureForProject(projectId, crypto.randomUUID(), now);
+      const version: DesignSystemVersion = { id: crypto.randomUUID(), designSystemId: parent.id, versionNumber: 0,
+        changeSummary: `从 v${source.versionNumber} 恢复`, status: source.status, structuredContent: source.structuredContent,
+        sourceRefs: source.sourceRefs, createdAt: now, createdBy: "user", restoreFromVersionId: source.id };
+      const assignedVersion = await sqliteDesignSystemRepository.appendVersion(parent.id, version);
+      const content = source.structuredContent;
+      if (Array.isArray(content.sources)) setSources(content.sources.filter((item): item is string => typeof item === "string"));
+      if (Array.isArray(content.confirmedSpecs)) setConfirmedSpecs(content.confirmedSpecs.filter((item): item is string => typeof item === "string"));
+      if (typeof content.designStatus === "string" && ["待整理", "待确认", "已确认"].includes(content.designStatus)) setDesignStatus(content.designStatus as "待整理" | "待确认" | "已确认");
+      setDesignVersionNumber(assignedVersion);
+      setDesignVersions((current) => [{ ...version, versionNumber: assignedVersion }, ...current]);
+      setPersistenceStatus("saved"); setPersistenceError("");
+      setMessages((current) => [...current, `设计规范 v${source.versionNumber} 已恢复为新版本 v${assignedVersion}。`]);
+    } catch (error) { setPersistenceStatus("error"); setPersistenceError(error instanceof Error ? error.message : String(error)); }
+    finally { setDesignSaving(false); }
+  };
+
+  const restoreTechVersion = async (source: TechConfigVersion) => {
+    if (!projectId || techSaving) return;
+    try {
+      setTechSaving(true);
+      const now = new Date().toISOString();
+      const parent = await sqliteTechConfigRepository.ensureForProject(projectId, crypto.randomUUID(), now);
+      const version: TechConfigVersion = { id: crypto.randomUUID(), techConfigId: parent.id, versionNumber: 0,
+        changeSummary: `从 v${source.versionNumber} 恢复`, status: source.status, structuredContent: source.structuredContent,
+        createdAt: now, createdBy: "user", restoreFromVersionId: source.id };
+      const assignedVersion = await sqliteTechConfigRepository.appendVersion(parent.id, version);
+      setTechConfig((current) => ({ ...current, ...Object.fromEntries(Object.entries(source.structuredContent).filter(([key, value]) => key in current && typeof value === "string")) }));
+      setTechVersionNumber(assignedVersion);
+      setTechVersions((current) => [{ ...version, versionNumber: assignedVersion }, ...current]);
+      setPersistenceStatus("saved"); setPersistenceError("");
+      setMessages((current) => [...current, `技术配置 v${source.versionNumber} 已恢复为新版本 v${assignedVersion}。`]);
+    } catch (error) { setPersistenceStatus("error"); setPersistenceError(error instanceof Error ? error.message : String(error)); }
+    finally { setTechSaving(false); }
   };
 
   const selected = requirements.find(r => r.id === selectedId) ?? requirements[0];
@@ -931,6 +978,11 @@ function App() {
               </> : <><div className="design-section-head"><div><h2>{{tokens:"基础变量",components:"组件规范",interaction:"交互与动效",responsive:"响应式与适配"}[designTab]}</h2><p>查看、确认并通过 Agent 对话持续维护这类设计规则。</p></div><button className="outline-btn" onClick={()=>setMessages((current) => [...current,`请设计师 Agent 帮我梳理并完善「${({tokens:"基础变量",components:"组件规范",interaction:"交互与动效",responsive:"响应式与适配"} as Record<string,string>)[designTab]}」规范。`])}><MessageSquare size={13}/> 让 Agent 完善</button></div><div className="category-placeholder"><div className="design-icon">{designTab==="tokens"?<Palette size={23}/>:designTab==="components"?<GridIcon size={23}/>:designTab==="interaction"?<MousePointer2 size={23}/>:<Smartphone size={23}/>}</div><h3>这部分规范正在等待整理</h3><p>设计师 Agent 可以从已导入资料中提取相关规则，也可以根据现有规范提出建议。<br/>所有推断内容都会明确标注，不会自动成为已确认规范。</p><button className="primary-btn" onClick={()=>setMessages((current) => [...current,"请设计师 Agent 分析现有资料，整理当前分类下的候选规范。"])}><Sparkles size={14}/> 请求 Agent 分析</button></div></>}
             </section>
           </div>
+          <div className="design-workspace" style={{display:"block",padding:20,marginTop:16}}>
+            <div className="design-section-head"><div><h3>设计规范版本历史</h3><p>恢复操作会创建新版本，不覆盖已有记录。</p></div></div>
+            {designVersions.map(version=><div className="version-row" key={version.id}><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button disabled={designSaving} onClick={()=>void restoreDesignVersion(version)}>恢复为新版本</button></div>)}
+            {designVersions.length===0&&<p>尚无已保存的设计规范版本。</p>}
+          </div>
           <div className="design-bottom-bar"><span><CheckCircle2 size={13}/> 已确认规范将作为后续所有需求原型的统一约束</span><button className="primary-btn" disabled={designSaving || !projectId} onClick={()=>{setDesignStatus(confirmedSpecs.length>=8?"已确认":"待确认");void saveDesignSystem(confirmedSpecs.length>=8?"已确认":"待确认");}}>{designSaving?"保存中…":"保存规范状态"} <ArrowRight size={13}/></button></div>
         </div> : activeNav === "tech" ? <div className="simple-page design-page">
           <div className="page-heading"><div><div className="eyebrow">PROJECT FOUNDATION <span>·</span> 03</div><h1>技术配置</h1><p>维护项目统一技术约束，供后续 PRD、原型生成与 Agent 执行读取。</p></div><span className="design-state state-待确认"><i/>版本 v{techVersionNumber}</span></div>
@@ -948,6 +1000,9 @@ function App() {
             </div>
             <label style={{display:"block",marginTop:20}}>补充约束与说明<textarea className="prd-inline-editor" value={techConfig.notes} onChange={event=>setTechConfig(current=>({...current,notes:event.target.value}))}/></label>
             <div className="design-section-head lower"><div><h3>版本策略</h3><p>每次保存生成新版本；历史版本保留，不覆盖已有记录。版本回滚入口将在版本管理阶段补齐。</p></div></div>
+            <div className="design-section-head lower"><div><h3>技术配置版本历史</h3><p>恢复会新增版本并记录来源版本。</p></div></div>
+            {techVersions.map(version=><div className="version-row" key={version.id}><div><strong>v{version.versionNumber} · {version.changeSummary}</strong><p>{new Date(version.createdAt).toLocaleString("zh-CN")} · {version.status}</p></div><button disabled={techSaving} onClick={()=>void restoreTechVersion(version)}>恢复为新版本</button></div>)}
+            {techVersions.length===0&&<p>尚无已保存的技术配置版本。</p>}
             <div className="design-bottom-bar"><span><CheckCircle2 size={13}/> 技术配置将作为后续 Agent 生成与执行的项目约束</span><button className="primary-btn" disabled={techSaving || !projectId} onClick={()=>void saveTechConfig()}>{techSaving?"保存中…":"保存技术配置"} <ArrowRight size={13}/></button></div>
           </div>
         </div> : <div className="simple-page"><div className="page-heading"><div><div className="eyebrow">PROJECT OVERVIEW <span>·</span> 00</div><h1>项目概览</h1><p>查看项目进度、Agent 工作状态和最近的交付成果。</p></div><button className="primary-btn" onClick={()=>setActiveNav("requirements")}><ArrowRight size={15}/> 进入需求管理</button></div><div className="overview-grid"><div className="overview-card"><span>需求总数</span><strong>{requirements.length}</strong><small>当前项目需求</small></div><div className="overview-card"><span>已完成</span><strong>{requirements.filter(r=>r.status==="已完成").length}</strong><small>已建立确认基线</small></div><div className="overview-card"><span>Agent 协作</span><strong>3</strong><small>产品 · 设计 · 原型</small></div></div><div className="overview-card wide"><h2>最近更新</h2>{requirements.slice(0,3).map(r=><button className="recent-row" key={r.id} onClick={()=>{setSelectedId(r.id);setActiveNav("requirements");}}><FileText size={16}/><span>{r.title}</span><small>{r.updated}</small><ChevronRight size={15}/></button>)}</div></div>}
