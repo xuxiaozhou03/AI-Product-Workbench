@@ -15,7 +15,7 @@ export type ArtifactStatus = "draft" | "pending_confirmation" | "confirmed" | "s
 
 export interface Project { id: EntityId; name: string; description?: string; createdAt: ISODateTime; updatedAt: ISODateTime; }
 export interface Requirement { id: EntityId; projectId: EntityId; key: string; title: string; description: string; status: RequirementStatus; currentPrdVersionId?: EntityId; currentPrototypeVersionId?: EntityId; createdAt: ISODateTime; updatedAt: ISODateTime; }
-export interface RequirementUnit { id: EntityId; requirementId: EntityId; key: string; type: RequirementUnitType; title: string; description: string; certainty: Certainty; priority?: string; sourceRef?: string; lifecycleStatus: "active" | "deprecated"; createdAt: ISODateTime; updatedAt: ISODateTime; }
+export interface RequirementUnit { id: EntityId; requirementId: EntityId; key: string; type: RequirementUnitType; title: string; description: string; certainty: Certainty; acceptanceCriteria: string[]; prototypeMapping: string[]; priority?: string; sourceRef?: string; lifecycleStatus: "active" | "deprecated"; createdAt: ISODateTime; updatedAt: ISODateTime; }
 export interface RequirementUnitRelation { id: EntityId; requirementId: EntityId; sourceUnitId: EntityId; targetUnitId: EntityId; type: RequirementUnitRelationType; createdAt: ISODateTime; }
 export interface VersionedArtifact { id: EntityId; versionNumber: number; changeSummary: string; status: ArtifactStatus; createdAt: ISODateTime; createdBy: "user" | "agent"; restoreFromVersionId?: EntityId; }
 
