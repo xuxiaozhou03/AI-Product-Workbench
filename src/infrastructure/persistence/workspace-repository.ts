@@ -10,7 +10,9 @@ interface ProjectRow {
   updated_at: string;
 }
 
-interface PRDRow { id: string; requirement_id: string; current_version_id: string | null; created_at: string; updated_at: string; }\n\ninterface RequirementRow {
+interface PRDRow { id: string; requirement_id: string; current_version_id: string | null; created_at: string; updated_at: string; }
+
+interface RequirementRow {
   id: string;
   project_id: string;
   requirement_key: string;
