@@ -816,6 +816,55 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_restore_with_only_old_assets_moved_restores_assets_and_keeps_database() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("workbench-assets-moved-{}-{nonce}", std::process::id()));
+        let previous = root.join("restore-previous-test");
+        let db_path = root.join("workbench.db");
+        let assets_path = root.join("assets");
+        std::fs::create_dir_all(previous.join("assets")).unwrap();
+        std::fs::write(previous.join("assets").join("old.txt"), b"old-asset").unwrap();
+        std::fs::write(&db_path, b"old-db").unwrap();
+
+        let journal = RestoreJournal {
+            previous_dir: "restore-previous-test".to_string(),
+            old_db: true,
+            old_assets: true,
+            state: "applying".to_string(),
+        };
+        std::fs::write(root.join("restore-journal.json"), serde_json::to_vec(&journal).unwrap()).unwrap();
+
+        assert!(recover_interrupted_workspace_restore(&root, &db_path, &assets_path).unwrap());
+        assert_eq!(std::fs::read(&db_path).unwrap(), b"old-db");
+        assert_eq!(std::fs::read(assets_path.join("old.txt")).unwrap(), b"old-asset");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_restore_rejects_previous_directory_traversal() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("workbench-path-journal-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("workbench.db");
+        let assets_path = root.join("assets");
+        std::fs::write(&db_path, b"keep-db").unwrap();
+
+        let journal = RestoreJournal {
+            previous_dir: "../outside".to_string(),
+            old_db: true,
+            old_assets: false,
+            state: "applying".to_string(),
+        };
+        std::fs::write(root.join("restore-journal.json"), serde_json::to_vec(&journal).unwrap()).unwrap();
+
+        let error = recover_interrupted_workspace_restore(&root, &db_path, &assets_path).unwrap_err();
+        assert!(error.contains("不安全"));
+        assert_eq!(std::fs::read(&db_path).unwrap(), b"keep-db");
+        assert!(root.join("restore-journal.json").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn version_numbers_are_allocated_sequentially_inside_transaction() {
         let mut connection = Connection::open_in_memory().unwrap();
         connection.execute_batch("CREATE TABLE versions(parent_id TEXT, version_number INTEGER NOT NULL UNIQUE);").unwrap();
