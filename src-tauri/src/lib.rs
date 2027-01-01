@@ -266,6 +266,69 @@ fn cleanup_temporary_assets(app: AppHandle) -> Result<u64, String> {
     Ok(removed)
 }
 
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupAsset {
+    relative_path: String,
+    contents: Vec<u8>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceBackup {
+    format: String,
+    created_at: String,
+    database: Vec<u8>,
+    assets: Vec<BackupAsset>,
+}
+
+#[tauri::command]
+fn export_workspace_backup(app: AppHandle) -> Result<WorkspaceBackup, String> {
+    fn collect_assets(root: &Path, current: &Path, output: &mut Vec<BackupAsset>) -> Result<(), String> {
+        if !current.exists() { return Ok(()); }
+        for entry in std::fs::read_dir(current).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let file_type = entry.file_type().map_err(|error| error.to_string())?;
+            let path = entry.path();
+            if file_type.is_dir() {
+                collect_assets(root, &path, output)?;
+            } else if file_type.is_file() {
+                let relative_path = path.strip_prefix(root).map_err(|error| error.to_string())?
+                    .to_string_lossy().replace('\\\\', "/");
+                output.push(BackupAsset {
+                    relative_path,
+                    contents: std::fs::read(&path).map_err(|error| error.to_string())?,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    let db_path = database_path(&app)?;
+    if !db_path.exists() {
+        return Err("工作区数据库尚未创建，无法导出备份".to_string());
+    }
+    let connection = Connection::open(&db_path).map_err(|error| error.to_string())?;
+    connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").map_err(|error| error.to_string())?;
+    drop(connection);
+
+    let database = std::fs::read(&db_path).map_err(|error| error.to_string())?;
+    let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let assets_root = app_data.join("assets");
+    let mut assets = Vec::new();
+    collect_assets(&assets_root, &assets_root, &mut assets)?;
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?.as_secs().to_string();
+
+    Ok(WorkspaceBackup {
+        format: "ai-product-workbench-backup-v1".to_string(),
+        created_at,
+        database,
+        assets,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let migrations = vec![Migration {
@@ -297,7 +360,8 @@ pub fn run() {
             append_artifact_version,
             write_asset,
             read_asset,
-            cleanup_temporary_assets
+            cleanup_temporary_assets,
+            export_workspace_backup
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
