@@ -544,7 +544,16 @@ function App() {
       return;
     }
     try {
-      await sqliteAgentRunRepository.update(cancelled);
+      const updated = await sqliteAgentRunRepository.updateIfStatus(cancelled, "queued");
+      if (!updated) {
+        const latest = await sqliteAgentRunRepository.getById(run.id);
+        setAgentRuns((current) => current.map((item) => item.id === run.id
+          ? latest ?? item
+          : item));
+        setPersistenceStatus("error");
+        setPersistenceError("任务状态已发生变化，已重新读取最新状态；未覆盖其他操作。");
+        return;
+      }
       setAgentRuns((current) => current.map((item) => item.id === run.id ? cancelled : item));
       setPersistenceStatus("saved");
       setPersistenceError("");
