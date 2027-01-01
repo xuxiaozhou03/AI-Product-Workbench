@@ -13,6 +13,8 @@
 - [核心工作流](docs/workflows.md)
 - [PRD 结构化需求模型与追踪机制（方案稿）](docs/prd-requirement-model.md)
 - [产品 Agent 工作规范（阶段方案）](docs/prd-agent-workflow.md)
+
+- [设计师 Agent 工作规范（阶段方案）](docs/design-agent-workflow.md)
 - [高保真原型质量标准](docs/prototype-quality.md)
 - [决策记录](docs/decisions/decision-log.md)
 
