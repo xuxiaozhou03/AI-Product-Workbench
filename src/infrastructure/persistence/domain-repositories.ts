@@ -158,6 +158,15 @@ export class SQLiteAgentRunRepository implements AgentRunRepository {
       [r.conversationId??null,r.status,JSON.stringify(r.inputBaseline),JSON.stringify(r.outputArtifactIds),
        r.modelProvider??null,r.modelName??null,r.error??null,r.startedAt??null,r.finishedAt??null,r.id]);
   }
+  async updateIfStatus(r:AgentRun,expectedStatus:AgentRun["status"]):Promise<boolean> {
+    const db=await getDatabase();
+    const result=await db.execute(`UPDATE agent_runs SET conversation_id=$1,status=$2,input_baseline_json=$3,
+      output_artifact_ids_json=$4,model_provider=$5,model_name=$6,error=$7,started_at=$8,finished_at=$9
+      WHERE id=$10 AND status=$11`,
+      [r.conversationId??null,r.status,JSON.stringify(r.inputBaseline),JSON.stringify(r.outputArtifactIds),
+       r.modelProvider??null,r.modelName??null,r.error??null,r.startedAt??null,r.finishedAt??null,r.id,expectedStatus]);
+    return result.rowsAffected===1;
+  }
 }
 
 export const sqliteRequirementUnitRepository = new SQLiteRequirementUnitRepository();
