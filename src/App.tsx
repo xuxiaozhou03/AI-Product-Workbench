@@ -43,7 +43,7 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
   const [page, setPage] = useState<"list" | "detail" | "form">("list");
   const [selected, setSelected] = useState<Customer>(initialCustomers[0]);
   const [expanded, setExpanded] = useState(false);
-  const [form, setForm] = useState({ name:"", company:"", phone:"", owner:"陈经理", status:"潜在客户" as CustomerStatus, amount:"" });
+  const [form, setForm] = useState({ name:"", company:"", phone:"", owner:"陈经理", status:"潜在客户" as CustomerStatus, amount:"", region:"上海" });
   const [editing, setEditing] = useState(false);
   const [prototypePanel, setPrototypePanel] = useState<"preview" | "versions" | "checks" | "proposal">("preview");
   const [changeRequest, setChangeRequest] = useState("");
@@ -62,8 +62,8 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
     (!regionFilterEnabled || region === "全部地区" || c.region === region)
   ), [customers, keyword, status, owner, region, regionFilterEnabled]);
   const reset = () => { setKeyword(""); setStatus("全部状态"); setOwner("全部负责人"); setRegion("全部地区"); };
-  const openCreate = () => { setSelected(initialCustomers[0]); setForm({name:"",company:"",phone:"",owner:"陈经理",status:"潜在客户",amount:""}); setEditing(false); setPage("form"); };
-  const openEdit = () => { setForm({name:selected.name,company:selected.company,phone:selected.phone,owner:selected.owner,status:selected.status,amount:String(selected.amount)}); setEditing(true); setPage("form"); };
+  const openCreate = () => { setSelected(initialCustomers[0]); setForm({name:"",company:"",phone:"",owner:"陈经理",status:"潜在客户",amount:"",region:"上海"}); setEditing(false); setPage("form"); };
+  const openEdit = () => { setForm({name:selected.name,company:selected.company,phone:selected.phone,owner:selected.owner,status:selected.status,amount:String(selected.amount),region:selected.region}); setEditing(true); setPage("form"); };
   const saveCustomer = () => {
     if (!form.name.trim() || !form.company.trim()) return;
     if (editing) {
@@ -130,7 +130,7 @@ function PrototypeWorkspace({ onAskAgent }: { onAskAgent: (prompt: string) => vo
             <div className="crm-detail-card"><h4>跟进概况</h4><p>已建立初步联系，正在了解客户的业务场景与具体需求。</p><div className="crm-timeline"><i/>最近一次跟进 · 今天 10:24</div></div>
           </> : <>
             <div className="crm-detail-top"><button onClick={()=>setPage(editing?"detail":"list")}>← 取消并返回</button><b>{editing?"编辑客户":"新建客户"}</b></div>
-            <div className="crm-form-card"><h3>{editing?"更新客户资料":"创建客户档案"}</h3><p>填写客户基础信息，保存后立即更新客户列表。</p><div className="crm-form-grid"><label>客户姓名<input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="请输入客户姓名"/></label><label>所属公司<input value={form.company} onChange={e=>setForm({...form,company:e.target.value})} placeholder="请输入公司名称"/></label><label>联系电话<input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} placeholder="请输入手机号"/></label><label>负责人<select value={form.owner} onChange={e=>setForm({...form,owner:e.target.value})}><option>陈经理</option><option>王经理</option><option>李经理</option></select></label><label>客户状态<select value={form.status} onChange={e=>setForm({...form,status:e.target.value as CustomerStatus})}><option>潜在客户</option><option>跟进中</option><option>已成交</option><option>已流失</option></select></label><label>意向金额<input type="number" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} placeholder="请输入金额"/></label></div><div className="crm-form-actions"><button onClick={()=>setPage(editing?"detail":"list")}>取消</button><button className="crm-primary" disabled={!form.name.trim()||!form.company.trim()} onClick={saveCustomer}>保存客户</button></div></div>
+            <div className="crm-form-card"><h3>{editing?"更新客户资料":"创建客户档案"}</h3><p>填写客户基础信息，保存后立即更新客户列表。</p><div className="crm-form-grid"><label>客户姓名<input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="请输入客户姓名"/></label><label>所属公司<input value={form.company} onChange={e=>setForm({...form,company:e.target.value})} placeholder="请输入公司名称"/></label><label>联系电话<input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} placeholder="请输入手机号"/></label><label>负责人<select value={form.owner} onChange={e=>setForm({...form,owner:e.target.value})}><option>陈经理</option><option>王经理</option><option>李经理</option></select></label><label>客户状态<select value={form.status} onChange={e=>setForm({...form,status:e.target.value as CustomerStatus})}><option>潜在客户</option><option>跟进中</option><option>已成交</option><option>已流失</option></select></label><label>所在地区<select value={form.region} onChange={e=>setForm({...form,region:e.target.value})}><option>上海</option><option>北京</option><option>杭州</option><option>深圳</option></select></label><label>意向金额<input type="number" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} placeholder="请输入金额"/></label></div><div className="crm-form-actions"><button onClick={()=>setPage(editing?"detail":"list")}>取消</button><button className="crm-primary" disabled={!form.name.trim()||!form.company.trim()} onClick={saveCustomer}>保存客户</button></div></div>
           </>}
         </main>
       </div>
