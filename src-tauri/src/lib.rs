@@ -311,7 +311,14 @@ fn export_workspace_backup(app: AppHandle) -> Result<WorkspaceBackup, String> {
         return Err("工作区数据库尚未创建，无法导出备份".to_string());
     }
     let connection = Connection::open(&db_path).map_err(|error| error.to_string())?;
-    connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").map_err(|error| error.to_string())?;
+    let (busy, _wal_frames, _checkpointed_frames): (i64, i64, i64) = connection
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .map_err(|error| format!("SQLite WAL checkpoint 失败：{error}"))?;
+    if busy != 0 {
+        return Err("工作区数据库仍有活动写入，暂时无法生成一致性备份；请稍后重试".to_string());
+    }
     drop(connection);
 
     let database = std::fs::read(&db_path).map_err(|error| error.to_string())?;
@@ -411,6 +418,33 @@ fn stage_workspace_restore(app: AppHandle, backup: WorkspaceBackup) -> Result<St
     Ok(format!("备份校验通过，已暂存 {} 个文件资产。请完全退出并重新启动应用以应用恢复。", backup.assets.len()))
 }
 
+fn rollback_workspace_restore(
+    previous: &Path,
+    db_path: &Path,
+    assets_path: &Path,
+    old_db: bool,
+    old_assets: bool,
+    remove_new_db: bool,
+) -> Result<(), String> {
+    let mut failures = Vec::new();
+    if remove_new_db && db_path.exists() {
+        if let Err(error) = std::fs::remove_file(db_path) {
+            failures.push(format!("移除新数据库失败：{error}"));
+        }
+    }
+    if old_assets && previous.join("assets").exists() {
+        if let Err(error) = std::fs::rename(previous.join("assets"), assets_path) {
+            failures.push(format!("恢复旧资产目录失败：{error}"));
+        }
+    }
+    if old_db && previous.join("workbench.db").exists() {
+        if let Err(error) = std::fs::rename(previous.join("workbench.db"), db_path) {
+            failures.push(format!("恢复旧数据库失败：{error}"));
+        }
+    }
+    if failures.is_empty() { Ok(()) } else { Err(failures.join("；")) }
+}
+
 fn apply_pending_workspace_restore(app: &AppHandle) -> Result<(), String> {
     let app_data = app.path().app_data_dir().map_err(|error| error.to_string())?;
     let pending = app_data.join("restore-pending");
@@ -418,39 +452,49 @@ fn apply_pending_workspace_restore(app: &AppHandle) -> Result<(), String> {
 
     let db_path = database_path(app)?;
     let assets_path = app_data.join("assets");
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?.as_secs();
-    let previous = app_data.join(format!("restore-previous-{now}"));
-    std::fs::create_dir_all(&previous).map_err(|error| error.to_string())?;
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?.as_nanos();
+    let previous = app_data.join(format!("restore-previous-{nonce}"));
+    std::fs::create_dir(&previous).map_err(|error| error.to_string())?;
 
     let old_db = db_path.exists();
     let old_assets = assets_path.exists();
-    if old_db { std::fs::rename(&db_path, previous.join("workbench.db")).map_err(|error| error.to_string())?; }
+    if old_db {
+        if let Err(error) = std::fs::rename(&db_path, previous.join("workbench.db")) {
+            let _ = std::fs::remove_dir(&previous);
+            return Err(format!("暂存旧数据库失败，未应用备份：{error}"));
+        }
+    }
     if old_assets {
         if let Err(error) = std::fs::rename(&assets_path, previous.join("assets")) {
-            if old_db { let _ = std::fs::rename(previous.join("workbench.db"), &db_path); }
-            return Err(error.to_string());
+            let rollback = rollback_workspace_restore(&previous, &db_path, &assets_path, old_db, false, false);
+            return Err(match rollback {
+                Ok(()) => format!("暂存旧资产目录失败，旧数据库已恢复：{error}"),
+                Err(rollback_error) => format!("暂存旧资产目录失败：{error}；回滚异常：{rollback_error}"),
+            });
         }
     }
 
     let new_db = pending.join("workbench.db");
     let new_assets = pending.join("assets");
-    let db_applied = match std::fs::rename(&new_db, &db_path) {
-        Ok(()) => true,
-        Err(error) => {
-            if old_assets { let _ = std::fs::rename(previous.join("assets"), &assets_path); }
-            if old_db { let _ = std::fs::rename(previous.join("workbench.db"), &db_path); }
-            return Err(format!("应用备份数据库失败，已尝试回滚：{error}"));
-        }
-    };
+    if let Err(error) = std::fs::rename(&new_db, &db_path) {
+        let rollback = rollback_workspace_restore(&previous, &db_path, &assets_path, old_db, old_assets, false);
+        return Err(match rollback {
+            Ok(()) => format!("应用备份数据库失败，旧数据已恢复：{error}"),
+            Err(rollback_error) => format!("应用备份数据库失败：{error}；回滚异常：{rollback_error}"),
+        });
+    }
     if let Err(error) = std::fs::rename(&new_assets, &assets_path) {
-        if db_applied { let _ = std::fs::remove_file(&db_path); }
-        if old_assets { let _ = std::fs::rename(previous.join("assets"), &assets_path); }
-        if old_db { let _ = std::fs::rename(previous.join("workbench.db"), &db_path); }
-        return Err(format!("应用备份文件资产失败，已尝试回滚：{error}"));
+        let rollback = rollback_workspace_restore(&previous, &db_path, &assets_path, old_db, old_assets, true);
+        return Err(match rollback {
+            Ok(()) => format!("应用备份文件资产失败，旧数据已恢复：{error}"),
+            Err(rollback_error) => format!("应用备份文件资产失败：{error}；回滚异常：{rollback_error}"),
+        });
     }
 
-    std::fs::remove_dir_all(&pending).map_err(|error| error.to_string())?;
+    // Once both live paths are switched, pending cleanup is housekeeping only.
+    // A cleanup failure must not make the next launch re-apply a partially consumed backup.
+    let _ = std::fs::remove_dir_all(&pending);
     Ok(())
 }
 
