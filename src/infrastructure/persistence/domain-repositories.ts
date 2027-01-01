@@ -7,6 +7,7 @@ import type {
   AgentRunRepository, ConversationRepository, RequirementUnitRepository,
   PrototypeRepository, DesignSystemRepository, TechConfigRepository,
 } from "../../domain/repositories";
+import { invoke } from "@tauri-apps/api/core";
 import { getDatabase } from "./sqlite";
 
 type UnitRow = {
@@ -171,6 +172,13 @@ const mapVersionBase = (r:VersionBaseRow) => ({
 type ParentRow = {id:string; requirement_id?:string; project_id?:string; current_version_id:string|null; created_at:string; updated_at:string};
 
 export class SQLitePrototypeRepository implements PrototypeRepository {
+  async ensureForRequirement(requirementId:string, prototypeId:string, now:string):Promise<Prototype> {
+    const db=await getDatabase();
+    await db.execute("INSERT INTO prototypes(id,requirement_id,current_version_id,created_at,updated_at) VALUES($1,$2,NULL,$3,$3) ON CONFLICT(requirement_id) DO NOTHING",[prototypeId,requirementId,now]);
+    const parent=await this.getByRequirement(requirementId);
+    if(!parent) throw new Error("无法初始化需求原型记录");
+    return parent;
+  }
   async getByRequirement(requirementId:string):Promise<Prototype|null> {
     const db=await getDatabase();
     const rows=await db.select<ParentRow[]>("SELECT * FROM prototypes WHERE requirement_id=$1 LIMIT 1",[requirementId]);
@@ -196,6 +204,13 @@ export class SQLitePrototypeRepository implements PrototypeRepository {
 }
 
 export class SQLiteDesignSystemRepository implements DesignSystemRepository {
+  async ensureForProject(projectId:string, designSystemId:string, now:string):Promise<DesignSystem> {
+    const db=await getDatabase();
+    await db.execute("INSERT INTO design_systems(id,project_id,current_version_id,created_at,updated_at) VALUES($1,$2,NULL,$3,$3) ON CONFLICT(project_id) DO NOTHING",[designSystemId,projectId,now]);
+    const parent=await this.getByProject(projectId);
+    if(!parent) throw new Error("无法初始化项目设计规范记录");
+    return parent;
+  }
   async getByProject(projectId:string):Promise<DesignSystem|null> {
     const db=await getDatabase(); const rows=await db.select<ParentRow[]>("SELECT * FROM design_systems WHERE project_id=$1 LIMIT 1",[projectId]);
     const r=rows[0]; return r?{id:r.id,projectId,...(r.current_version_id?{currentVersionId:r.current_version_id}:{}),createdAt:r.created_at,updatedAt:r.updated_at}:null;
@@ -214,6 +229,13 @@ export class SQLiteDesignSystemRepository implements DesignSystemRepository {
 }
 
 export class SQLiteTechConfigRepository implements TechConfigRepository {
+  async ensureForProject(projectId:string, techConfigId:string, now:string):Promise<TechConfig> {
+    const db=await getDatabase();
+    await db.execute("INSERT INTO tech_configs(id,project_id,current_version_id,created_at,updated_at) VALUES($1,$2,NULL,$3,$3) ON CONFLICT(project_id) DO NOTHING",[techConfigId,projectId,now]);
+    const parent=await this.getByProject(projectId);
+    if(!parent) throw new Error("无法初始化项目技术配置记录");
+    return parent;
+  }
   async getByProject(projectId:string):Promise<TechConfig|null> {
     const db=await getDatabase(); const rows=await db.select<ParentRow[]>("SELECT * FROM tech_configs WHERE project_id=$1 LIMIT 1",[projectId]);
     const r=rows[0]; return r?{id:r.id,projectId,...(r.current_version_id?{currentVersionId:r.current_version_id}:{}),createdAt:r.created_at,updatedAt:r.updated_at}:null;
