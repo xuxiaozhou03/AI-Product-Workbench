@@ -308,12 +308,12 @@ function App() {
         const designParent = await sqliteDesignSystemRepository.ensureForProject(project.id, crypto.randomUUID(), new Date().toISOString());
         const designVersions = await sqliteDesignSystemRepository.listVersions(designParent.id);
         const currentDesign = designVersions.find((item) => item.id === designParent.currentVersionId) ?? designVersions[0];
-        setDesignVersions(designVersions);
         const techParent = await sqliteTechConfigRepository.ensureForProject(project.id, crypto.randomUUID(), new Date().toISOString());
         const techVersions = await sqliteTechConfigRepository.listVersions(techParent.id);
         const currentTech = techVersions.find((item) => item.id === techParent.currentVersionId) ?? techVersions[0];
-        setTechVersions(techVersions);
         if (!active) return;
+        setDesignVersions(designVersions);
+        setTechVersions(techVersions);
         if (currentDesign) {
           const content = currentDesign.structuredContent;
           if (Array.isArray(content.sources)) setSources(content.sources.filter((item): item is string => typeof item === "string"));
