@@ -31,9 +31,27 @@ const isStringArray = (value: unknown): value is string[] =>
 
 function extractJson(text: string): unknown {
   const trimmed = text.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  const candidate = fenced?.[1] ?? trimmed;
-  return JSON.parse(candidate) as unknown;
+  if (/^\\s*\\{[\\s\\S]*\\}\\s*$/.test(trimmed)) return JSON.parse(trimmed) as unknown;
+
+  // Codex --json and Claude stream-json emit JSONL events; keep assistant-authored content only.
+  const assistantText: string[] = [];
+  for (const line of trimmed.split(/\\r?\\n/)) {
+    try {
+      const event: unknown = JSON.parse(line);
+      if (!isRecord(event)) continue;
+      const item = isRecord(event.item) ? event.item : undefined;
+      if (item?.type === "agent_message" && typeof item.text === "string") assistantText.push(item.text);
+      if (event.type === "result" && typeof event.result === "string") assistantText.push(event.result);
+      if (event.type === "assistant" && isRecord(event.message) && Array.isArray(event.message.content)) {
+        for (const part of event.message.content) {
+          if (isRecord(part) && part.type === "text" && typeof part.text === "string") assistantText.push(part.text);
+        }
+      }
+    } catch { /* Ignore progress and incomplete JSONL lines. */ }
+  }
+  const extracted = assistantText.join("\\n").trim();
+  const fenced = extracted.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);
+  return JSON.parse(fenced?.[1] ?? extracted) as unknown;
 }
 
 /** Parse and validate an Agent proposal without applying any change to persisted artifacts. */
