@@ -612,13 +612,13 @@ function App() {
         if (event.message) setPersistenceError(event.message);
         return;
       }
-      if (!["succeeded", "failed", "cancelled"].includes(event.kind)) return;
+      if (!["succeeded", "failed", "cancelled", "timed_out"].includes(event.kind)) return;
       const current = await sqliteAgentRunRepository.getById(event.runId).catch(() => null);
       if (!current || current.status !== "running") return;
       const outputText = agentOutputRef.current[event.runId] ?? "";
-      const nextStatus = event.kind as "succeeded" | "failed" | "cancelled";
+      const nextStatus = event.kind === "timed_out" ? "failed" : event.kind as "succeeded" | "failed" | "cancelled";
       const next = transitionAgentRun(current, nextStatus, new Date().toISOString(), {
-        ...(nextStatus === "failed" ? { error: event.message || "本机 Agent 执行失败" } : {}),
+        ...(nextStatus === "failed" ? { error: event.message || (event.kind === "timed_out" ? "Agent 执行超时" : "本机 Agent 执行失败") } : {}),
       });
       const completed = { ...next, outputText };
       const saved = await sqliteAgentRunRepository.updateIfStatus(completed, "running").catch(() => false);
