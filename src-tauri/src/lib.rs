@@ -749,6 +749,7 @@ fn discover_local_agents() -> Vec<LocalAgentStatus> {
 struct AgentProcessRegistry {
     children: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::process::Child>>>,
     cancelled: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    timed_out: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -805,7 +806,7 @@ fn start_agent_process(
         "claude-code" => (
             "claude",
             vec![
-                "--bare".into(), "--print".into(), "--output-format".into(), "stream-json".into(),
+                "--print".into(), "--output-format".into(), "stream-json".into(),
                 "--verbose".into(), "--permission-mode".into(), "plan".into(),
                 "--permission-prompts".into(), "none".into(), input.prompt.clone(),
             ],
@@ -888,10 +889,18 @@ fn start_agent_process(
 
     let children = registry.children.clone();
     let cancelled = registry.cancelled.clone();
+    let timed_out = registry.timed_out.clone();
+    let started_at = std::time::Instant::now();
     let app_handle = app.clone();
     let run_id = input.run_id;
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_millis(150));
+        if started_at.elapsed() >= std::time::Duration::from_secs(600) {
+            if let Ok(mut map) = children.lock() {
+                if let Some(child) = map.get_mut(&run_id) { let _ = child.kill(); }
+            }
+            if let Ok(mut ids) = timed_out.lock() { ids.insert(run_id.clone()); }
+        }
         let result = {
             let mut map = match children.lock() {
                 Ok(map) => map,
@@ -921,6 +930,14 @@ fn start_agent_process(
         };
         if let Some(result) = result {
             let was_cancelled = cancelled.lock().map(|mut ids| ids.remove(&run_id)).unwrap_or(false);
+            let did_time_out = timed_out.lock().map(|mut ids| ids.remove(&run_id)).unwrap_or(false);
+            if did_time_out {
+                emit_agent_event(&app_handle, AgentProcessEvent {
+                    run_id: run_id.clone(), kind: "timed_out".into(), stream: None,
+                    text: None, exit_code: None, message: Some("Agent 执行超过 10 分钟，已自动终止".into()),
+                });
+                break;
+            }
             if was_cancelled {
                 emit_agent_event(&app_handle, AgentProcessEvent {
                     run_id: run_id.clone(), kind: "cancelled".into(), stream: None,
