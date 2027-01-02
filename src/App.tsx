@@ -576,7 +576,7 @@ function App() {
           schemaVersion: 1,
           runId: run.id,
           requirementId: run.requirementId,
-          artifactType: "prd",
+          artifactType: run.taskType.includes("prototype") || run.agentType === "prototype" || run.agentType === "designer" ? "prototype" : "prd",
           baselineVersionIds: run.inputBaseline,
           summary: "变更摘要",
           rationale: "分析依据",
