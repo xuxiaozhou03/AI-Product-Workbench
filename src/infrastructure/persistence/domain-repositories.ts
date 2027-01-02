@@ -143,27 +143,27 @@ export class SQLiteAgentRunRepository implements AgentRunRepository {
   async create(r:AgentRun):Promise<void> {
     const db=await getDatabase();
     await db.execute(`INSERT INTO agent_runs
-      (id,requirement_id,conversation_id,agent_type,task_type,status,input_baseline_json,
+      (id,requirement_id,conversation_id,agent_type,task_type,status,input_prompt,output_text,input_baseline_json,
        output_artifact_ids_json,model_provider,model_name,error,started_at,finished_at,created_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [r.id,r.requirementId,r.conversationId??null,r.agentType,r.taskType,r.status,
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [r.id,r.requirementId,r.conversationId??null,r.agentType,r.taskType,r.status,r.inputPrompt,r.outputText??null,
        JSON.stringify(r.inputBaseline),JSON.stringify(r.outputArtifactIds),r.modelProvider??null,
        r.modelName??null,r.error??null,r.startedAt??null,r.finishedAt??null,r.createdAt]);
   }
   async update(r:AgentRun):Promise<void> {
     const db=await getDatabase();
-    await db.execute(`UPDATE agent_runs SET conversation_id=$1,status=$2,input_baseline_json=$3,
-      output_artifact_ids_json=$4,model_provider=$5,model_name=$6,error=$7,started_at=$8,finished_at=$9
-      WHERE id=$10`,
-      [r.conversationId??null,r.status,JSON.stringify(r.inputBaseline),JSON.stringify(r.outputArtifactIds),
+    await db.execute(`UPDATE agent_runs SET conversation_id=$1,status=$2,input_prompt=$3,output_text=$4,input_baseline_json=$5,
+      output_artifact_ids_json=$6,model_provider=$7,model_name=$8,error=$9,started_at=$10,finished_at=$11
+      WHERE id=$12`,
+      [r.conversationId??null,r.status,r.inputPrompt,r.outputText??null,JSON.stringify(r.inputBaseline),JSON.stringify(r.outputArtifactIds),
        r.modelProvider??null,r.modelName??null,r.error??null,r.startedAt??null,r.finishedAt??null,r.id]);
   }
   async updateIfStatus(r:AgentRun,expectedStatus:AgentRun["status"]):Promise<boolean> {
     const db=await getDatabase();
-    const result=await db.execute(`UPDATE agent_runs SET conversation_id=$1,status=$2,input_baseline_json=$3,
-      output_artifact_ids_json=$4,model_provider=$5,model_name=$6,error=$7,started_at=$8,finished_at=$9
-      WHERE id=$10 AND status=$11`,
-      [r.conversationId??null,r.status,JSON.stringify(r.inputBaseline),JSON.stringify(r.outputArtifactIds),
+    const result=await db.execute(`UPDATE agent_runs SET conversation_id=$1,status=$2,input_prompt=$3,output_text=$4,input_baseline_json=$5,
+      output_artifact_ids_json=$6,model_provider=$7,model_name=$8,error=$9,started_at=$10,finished_at=$11
+      WHERE id=$12 AND status=$13`,
+      [r.conversationId??null,r.status,r.inputPrompt,r.outputText??null,JSON.stringify(r.inputBaseline),JSON.stringify(r.outputArtifactIds),
        r.modelProvider??null,r.modelName??null,r.error??null,r.startedAt??null,r.finishedAt??null,r.id,expectedStatus]);
     return result.rowsAffected===1;
   }
