@@ -855,14 +855,13 @@ fn start_agent_process(
         let app_handle = app.clone();
         let run_id = input.run_id.clone();
         std::thread::spawn(move || {
-            use std::io::{BufRead, BufReader};
-            let mut reader = BufReader::new(reader);
-            let mut line = Vec::new();
+            use std::io::Read;
+            let mut reader = reader;
+            let mut buffer = [0u8; 8192];
             let mut total = 0usize;
             let mut truncated = false;
             loop {
-                line.clear();
-                match reader.read_until(b'\n', &mut line) {
+                match reader.read(&mut buffer) {
                     Ok(0) => break,
                     Ok(count) => {
                         total = total.saturating_add(count);
@@ -878,7 +877,7 @@ fn start_agent_process(
                             continue;
                         }
                         if truncated { continue; }
-                        let text = String::from_utf8_lossy(&line).chars().take(16_384).collect::<String>();
+                        let text = String::from_utf8_lossy(&buffer[..count]).to_string();
                         emit_agent_event(&app_handle, AgentProcessEvent {
                             run_id: run_id.clone(), kind: "output".into(),
                             stream: Some(stream_name.into()), text: Some(text),
