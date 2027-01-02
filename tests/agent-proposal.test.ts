@@ -31,6 +31,14 @@ describe("parseAgentProposal", () => {
     const result = parseAgentProposal(JSON.stringify({ ...valid, artifactType: "shell", changes: [{ op: "exec", path: "rm -rf", reason: "" }] }), expected);
     expect(result.ok).toBe(false);
   });
+  it("extracts assistant proposal text from Codex JSONL events", () => {
+    const stream = JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(valid) } });
+    expect(parseAgentProposal(stream, expected).ok).toBe(true);
+  });
+  it("extracts final result from Claude stream-json events", () => {
+    const stream = JSON.stringify({ type: "result", result: JSON.stringify(valid) });
+    expect(parseAgentProposal(stream, expected).ok).toBe(true);
+  });
   it("preserves invalid plain-text output as non-proposal", () => {
     expect(parseAgentProposal("分析完成，建议优化搜索", expected).ok).toBe(false);
   });
