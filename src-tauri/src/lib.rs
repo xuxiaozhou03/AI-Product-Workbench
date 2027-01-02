@@ -743,6 +743,219 @@ fn discover_local_agents() -> Vec<LocalAgentStatus> {
     ]
 }
 
+
+
+#[derive(Default)]
+struct AgentProcessRegistry {
+    children: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::process::Child>>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StartAgentProcessInput {
+    run_id: String,
+    agent_id: String,
+    prompt: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct AgentProcessEvent {
+    run_id: String,
+    kind: String,
+    stream: Option<String>,
+    text: Option<String>,
+    exit_code: Option<i32>,
+    message: Option<String>,
+}
+
+fn valid_run_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 80
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn emit_agent_event(app: &AppHandle, event: AgentProcessEvent) {
+    use tauri::Emitter;
+    let _ = app.emit("agent-process-event", event);
+}
+
+#[tauri::command]
+fn start_agent_process(
+    app: AppHandle,
+    registry: tauri::State<'_, AgentProcessRegistry>,
+    input: StartAgentProcessInput,
+) -> Result<(), String> {
+    if !valid_run_id(&input.run_id) {
+        return Err("任务标识不合法".to_string());
+    }
+    if input.prompt.trim().is_empty() || input.prompt.len() > 100_000 {
+        return Err("任务指令不能为空且不得超过 100 KB".to_string());
+    }
+
+    let (program, args): (&str, Vec<String>) = match input.agent_id.as_str() {
+        "codex" => (
+            "codex",
+            vec![
+                "exec".into(), "--ephemeral".into(), "--skip-git-repo-check".into(),
+                "--sandbox".into(), "read-only".into(), "--json".into(), input.prompt.clone(),
+            ],
+        ),
+        "claude-code" => (
+            "claude",
+            vec![
+                "--bare".into(), "--print".into(), "--output-format".into(), "stream-json".into(),
+                "--verbose".into(), "--permission-mode".into(), "plan".into(),
+                "--permission-prompts".into(), "none".into(), input.prompt.clone(),
+            ],
+        ),
+        _ => return Err("不支持的本机 Agent".to_string()),
+    };
+
+    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let workspace = app_data.join("agent-runs").join(&input.run_id);
+    std::fs::create_dir_all(&workspace).map_err(|e| e.to_string())?;
+
+    let mut command = std::process::Command::new(program);
+    command.args(&args)
+        .current_dir(&workspace)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+
+    let mut child = command.spawn().map_err(|error| {
+        format!("启动本机 Agent 失败（{}）：{}", program, error)
+    })?;
+    let stdout = child.stdout.take().ok_or("无法读取 Agent 标准输出")?;
+    let stderr = child.stderr.take().ok_or("无法读取 Agent 错误输出")?;
+
+    {
+        let mut children = registry.children.lock().map_err(|_| "Agent 进程注册表不可用")?;
+        if children.contains_key(&input.run_id) {
+            let _ = child.kill();
+            return Err("该任务已有运行中的 Agent 进程".to_string());
+        }
+        children.insert(input.run_id.clone(), child);
+    }
+
+    for (stream_name, reader) in [("stdout", stdout), ("stderr", stderr)] {
+        let app_handle = app.clone();
+        let run_id = input.run_id.clone();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader};
+            let mut reader = BufReader::new(reader);
+            let mut line = Vec::new();
+            let mut total = 0usize;
+            loop {
+                line.clear();
+                match reader.read_until(b'\n', &mut line) {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        total = total.saturating_add(count);
+                        if total > 1_048_576 {
+                            emit_agent_event(&app_handle, AgentProcessEvent {
+                                run_id: run_id.clone(), kind: "output_truncated".into(),
+                                stream: Some(stream_name.into()), text: None,
+                                exit_code: None, message: Some("单路输出超过 1 MB，后续内容已截断".into()),
+                            });
+                            break;
+                        }
+                        let text = String::from_utf8_lossy(&line).chars().take(16_384).collect::<String>();
+                        emit_agent_event(&app_handle, AgentProcessEvent {
+                            run_id: run_id.clone(), kind: "output".into(),
+                            stream: Some(stream_name.into()), text: Some(text),
+                            exit_code: None, message: None,
+                        });
+                    }
+                    Err(error) => {
+                        emit_agent_event(&app_handle, AgentProcessEvent {
+                            run_id: run_id.clone(), kind: "stream_error".into(),
+                            stream: Some(stream_name.into()), text: None,
+                            exit_code: None, message: Some(error.to_string()),
+                        });
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    emit_agent_event(&app, AgentProcessEvent {
+        run_id: input.run_id.clone(), kind: "started".into(), stream: None,
+        text: None, exit_code: None, message: None,
+    });
+
+    let children = registry.children.clone();
+    let app_handle = app.clone();
+    let run_id = input.run_id;
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let result = {
+            let mut map = match children.lock() {
+                Ok(map) => map,
+                Err(_) => {
+                    emit_agent_event(&app_handle, AgentProcessEvent {
+                        run_id: run_id.clone(), kind: "failed".into(), stream: None,
+                        text: None, exit_code: None,
+                        message: Some("Agent 进程注册表不可用".into()),
+                    });
+                    break;
+                }
+            };
+            match map.get_mut(&run_id) {
+                Some(child) => match child.try_wait() {
+                    Ok(Some(status)) => {
+                        map.remove(&run_id);
+                        Some(Ok(status.code()))
+                    }
+                    Ok(None) => None,
+                    Err(error) => {
+                        map.remove(&run_id);
+                        Some(Err(error.to_string()))
+                    }
+                },
+                None => Some(Err("任务进程已被移除".into())),
+            }
+        };
+        if let Some(result) = result {
+            match result {
+                Ok(code) if code == Some(0) => emit_agent_event(&app_handle, AgentProcessEvent {
+                    run_id: run_id.clone(), kind: "succeeded".into(), stream: None,
+                    text: None, exit_code: code, message: None,
+                }),
+                Ok(code) => emit_agent_event(&app_handle, AgentProcessEvent {
+                    run_id: run_id.clone(), kind: "failed".into(), stream: None,
+                    text: None, exit_code: code, message: Some("Agent 进程异常退出".into()),
+                }),
+                Err(message) => emit_agent_event(&app_handle, AgentProcessEvent {
+                    run_id: run_id.clone(), kind: "failed".into(), stream: None,
+                    text: None, exit_code: None, message: Some(message),
+                }),
+            }
+            break;
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_agent_process(
+    registry: tauri::State<'_, AgentProcessRegistry>,
+    run_id: String,
+) -> Result<bool, String> {
+    if !valid_run_id(&run_id) {
+        return Err("任务标识不合法".to_string());
+    }
+    let mut children = registry.children.lock().map_err(|_| "Agent 进程注册表不可用")?;
+    match children.get_mut(&run_id) {
+        Some(child) => {
+            child.kill().map_err(|error| format!("终止 Agent 进程失败：{error}"))?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let migrations = vec![Migration {
@@ -762,6 +975,7 @@ pub fn run() {
         kind: MigrationKind::Up,
     }];
     tauri::Builder::default()
+        .manage(AgentProcessRegistry::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_sql::Builder::default()
@@ -782,7 +996,9 @@ pub fn run() {
             cleanup_temporary_assets,
             export_workspace_backup,
             stage_workspace_restore,
-            discover_local_agents
+            discover_local_agents,
+            start_agent_process,
+            cancel_agent_process
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
