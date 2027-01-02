@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { transitionAgentRun } from "./domain/agent-run-lifecycle";
+import { parseAgentProposal } from "./domain/agent-proposal";
 import { cancelLocalAgentProcess, startLocalAgentProcess, subscribeToAgentProcessEvents, type AgentProcessEvent, type LocalAgentId } from "./infrastructure/agent/local-agent-process";
 import { discoverLocalAgents } from "./infrastructure/agent/local-agent-discovery";
 import LocalAgentStatusPanel from "./components/LocalAgentStatusPanel";
@@ -570,7 +571,20 @@ function App() {
         "任务类型：" + run.taskType,
         "输入版本基线：" + JSON.stringify(run.inputBaseline),
         "用户任务：" + run.inputPrompt,
-        "请按以下结构输出：结论、分析依据、建议变更、风险与待确认问题。不要声称已经修改正式产物。",
+        "最终只输出一个 JSON 对象，不要 Markdown 代码围栏或 JSONL 包装。对象必须符合以下结构：",
+        JSON.stringify({
+          schemaVersion: 1,
+          runId: run.id,
+          requirementId: run.requirementId,
+          artifactType: "prd",
+          baselineVersionIds: run.inputBaseline,
+          summary: "变更摘要",
+          rationale: "分析依据",
+          changes: [{ op: "replace", path: "/summary", value: "新内容", reason: "变更原因" }],
+          risks: ["风险说明"],
+          questions: ["待确认问题"],
+        }),
+        "changes 仅允许 op=replace/add/remove，path 使用 JSON Pointer；remove 不得提供 value。若无法提出可靠变更，changes 置空数组并在 questions 说明原因。不要输出任意代码、命令或声称已经修改正式产物。",
       ].join("\n\n");
       await startLocalAgentProcess(run.id, localAgentChoice, executionPrompt);
       setMessages((current) => [...current, `本机 ${selectedAgent.name} 已启动任务：${run.inputPrompt}`]);
@@ -1074,7 +1088,23 @@ function App() {
                           </div>
                           <small style={{color:"var(--muted,#777)"}}>{run.inputPrompt}</small>
                           {run.status==="running"&&<pre style={{whiteSpace:"pre-wrap",maxHeight:140,overflowY:"auto",margin:0,fontSize:11}}>{agentOutputByRun[run.id]||"等待本机 Agent 输出…"}</pre>}
-                          {run.outputText&&<details><summary style={{cursor:"pointer",fontSize:12}}>查看执行结果</summary><pre style={{whiteSpace:"pre-wrap",maxHeight:240,overflowY:"auto",fontSize:12}}>{run.outputText}</pre></details>}
+                          {run.outputText&&<div style={{display:"grid",gap:6}}>
+                            {(() => {
+                              const parsed = parseAgentProposal(run.outputText, { runId: run.id, requirementId: run.requirementId, baseline: run.inputBaseline });
+                              return parsed.ok
+                                ? <div style={{padding:9,border:"1px solid #86b99b",borderRadius:7,background:"rgba(22,163,74,.05)"}}>
+                                    <strong style={{fontSize:12}}>结构化提案已通过格式校验 · 尚未审批</strong>
+                                    <p style={{margin:"5px 0",fontSize:12}}>{parsed.proposal.summary}</p>
+                                    <small>产物：{parsed.proposal.artifactType==="prd"?"PRD":"原型"} · 变更 {parsed.proposal.changes.length} 项 · 风险 {parsed.proposal.risks.length} 项 · 待确认 {parsed.proposal.questions.length} 项</small>
+                                    {parsed.proposal.risks.map((risk,index)=><small key={index} style={{display:"block",color:"#a16207"}}>风险：{risk}</small>)}
+                                    {parsed.proposal.questions.map((question,index)=><small key={index} style={{display:"block"}}>待确认：{question}</small>)}
+                                  </div>
+                                : <div style={{padding:9,border:"1px solid var(--border,#e7e7ec)",borderRadius:7}}>
+                                    <small>尚未形成有效结构化提案：{parsed.errors.join(" ")}</small>
+                                  </div>;
+                            })()}
+                            <details><summary style={{cursor:"pointer",fontSize:12}}>查看原始执行结果</summary><pre style={{whiteSpace:"pre-wrap",maxHeight:240,overflowY:"auto",fontSize:12}}>{run.outputText}</pre></details>
+                          </div>}
                           {run.error&&<small style={{color:"#b45309"}}>{run.error}</small>}
                         </div>
                       ))}
