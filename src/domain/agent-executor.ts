@@ -1,12 +1,6 @@
 import type { AgentRun, ConversationMessage } from "./model";
 
-/**
- * Host-local Agent execution contract.
- * Implementations invoke an installed, user-authenticated local Agent runtime (for example
- * Claude Code CLI or OpenAI Codex CLI); the workbench does not own model credentials
- * or call provider APIs directly. Adapters must honor AbortSignal and must not persist
- * workspace changes directly.
- */
+/** A normalized request independent of vendor, model and transport. */
 export interface AgentExecutionRequest {
   run: AgentRun;
   instruction: string;
@@ -19,24 +13,39 @@ export interface AgentExecutionRequest {
   responseFormat: "text" | "json";
 }
 
+/** Capabilities vary by adapter; the orchestrator must not assume universal support. */
+export interface AgentExecutorCapabilities {
+  streaming: boolean;
+  cancellation: boolean;
+  structuredOutput: boolean;
+  toolCalling: boolean;
+  workspaceAccess: boolean;
+  authenticationCheck: boolean;
+  modelDiscovery: boolean;
+}
+
 export interface AgentExecutionResult {
   assistantMessage: string;
-  /** Structured proposals are reviewed and persisted by the application layer. */
+  /** Proposed changes are reviewed and persisted by the application layer. */
   proposedChanges: Array<{
     artifactType: "prd" | "prototype" | "design_system" | "tech_config";
     payload: Record<string, unknown>;
     rationale: string;
   }>;
-  /** Identifies the local runtime adapter, not a hosted API provider. */
-  runtime?: "claude-code" | "codex" | string;
-  model?: string;
+  /** Actual adapter/runtime and model identifiers reported by the execution endpoint. */
+  executorId: string;
+  modelId?: string;
+  modelName?: string;
   usage?: {
     inputTokens?: number;
     outputTokens?: number;
   };
+  rawMetadata?: Record<string, unknown>;
 }
 
 export interface AgentExecutor {
+  readonly id: string;
+  readonly capabilities: AgentExecutorCapabilities;
   execute(
     request: AgentExecutionRequest,
     signal: AbortSignal,
