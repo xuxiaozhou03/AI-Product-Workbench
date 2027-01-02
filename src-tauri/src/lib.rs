@@ -752,6 +752,14 @@ struct AgentProcessRegistry {
     timed_out: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
+impl Drop for AgentProcessRegistry {
+    fn drop(&mut self) {
+        if let Ok(mut children) = self.children.lock() {
+            for child in children.values_mut() { let _ = child.kill(); }
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StartAgentProcessInput {
@@ -851,6 +859,7 @@ fn start_agent_process(
             let mut reader = BufReader::new(reader);
             let mut line = Vec::new();
             let mut total = 0usize;
+            let mut truncated = false;
             loop {
                 line.clear();
                 match reader.read_until(b'\n', &mut line) {
@@ -858,13 +867,17 @@ fn start_agent_process(
                     Ok(count) => {
                         total = total.saturating_add(count);
                         if total > 1_048_576 {
-                            emit_agent_event(&app_handle, AgentProcessEvent {
-                                run_id: run_id.clone(), kind: "output_truncated".into(),
-                                stream: Some(stream_name.into()), text: None,
-                                exit_code: None, message: Some("单路输出超过 1 MB，后续内容已截断".into()),
-                            });
-                            break;
+                            if !truncated {
+                                emit_agent_event(&app_handle, AgentProcessEvent {
+                                    run_id: run_id.clone(), kind: "output_truncated".into(),
+                                    stream: Some(stream_name.into()), text: None,
+                                    exit_code: None, message: Some("单路输出超过 1 MB，后续内容已截断".into()),
+                                });
+                                truncated = true;
+                            }
+                            continue;
                         }
+                        if truncated { continue; }
                         let text = String::from_utf8_lossy(&line).chars().take(16_384).collect::<String>();
                         emit_agent_event(&app_handle, AgentProcessEvent {
                             run_id: run_id.clone(), kind: "output".into(),
