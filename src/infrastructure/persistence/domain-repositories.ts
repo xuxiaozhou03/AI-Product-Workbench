@@ -29,7 +29,7 @@ type MessageRow = {
 type AgentRunRow = {
   id: string; requirement_id: string; conversation_id: string | null;
   agent_type: AgentRun["agentType"]; task_type: string; status: AgentRun["status"];
-  input_baseline_json: string; output_artifact_ids_json: string; model_provider: string | null;
+  input_prompt: string; output_text: string | null; input_baseline_json: string; output_artifact_ids_json: string; model_provider: string | null;
   model_name: string | null; error: string | null; started_at: string | null;
   finished_at: string | null; created_at: string;
 };
@@ -55,7 +55,7 @@ const mapMessage = (r: MessageRow): ConversationMessage => ({
 });
 const mapAgentRun = (r: AgentRunRow): AgentRun => ({
   id:r.id, requirementId:r.requirement_id, ...(r.conversation_id ? {conversationId:r.conversation_id}:{}),
-  agentType:r.agent_type, taskType:r.task_type, status:r.status,
+  agentType:r.agent_type, taskType:r.task_type, status:r.status, inputPrompt:r.input_prompt, ...(r.output_text ? {outputText:r.output_text}:{}),
   inputBaseline:JSON.parse(r.input_baseline_json) as AgentRun["inputBaseline"],
   outputArtifactIds:JSON.parse(r.output_artifact_ids_json) as string[],
   ...(r.model_provider ? {modelProvider:r.model_provider}:{}), ...(r.model_name ? {modelName:r.model_name}:{}),
