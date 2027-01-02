@@ -31,7 +31,17 @@ const isStringArray = (value: unknown): value is string[] =>
 
 function extractJson(text: string): unknown {
   const trimmed = text.trim();
-  if (trimmed.startsWith("{") && trimmed.endsWith("}")) return JSON.parse(trimmed) as unknown;
+  if (trimmed.startsWith("```")) {
+    const firstLineEnd = trimmed.indexOf("\n");
+    const fenceEnd = trimmed.lastIndexOf("```");
+    if (firstLineEnd >= 0 && fenceEnd > firstLineEnd) {
+      return JSON.parse(trimmed.slice(firstLineEnd + 1, fenceEnd).trim()) as unknown;
+    }
+  }
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    const direct = JSON.parse(trimmed) as unknown;
+    if (isRecord(direct) && "schemaVersion" in direct) return direct;
+  }
 
   // Extract assistant-authored text from newline-delimited Codex/Claude events.
   const assistantText: string[] = [];
@@ -52,12 +62,11 @@ function extractJson(text: string): unknown {
     } catch { /* Ignore progress events and incomplete JSONL lines. */ }
   }
   const extracted = assistantText.join("\n").trim();
-  const fenceStart = extracted.indexOf("```");
-  if (fenceStart >= 0) {
-    const contentStart = extracted.indexOf("\n", fenceStart);
-    const fenceEnd = extracted.indexOf("```", contentStart + 1);
-    if (contentStart >= 0 && fenceEnd > contentStart) {
-      return JSON.parse(extracted.slice(contentStart + 1, fenceEnd).trim()) as unknown;
+  if (extracted.startsWith("```")) {
+    const firstLineEnd = extracted.indexOf("\n");
+    const fenceEnd = extracted.lastIndexOf("```");
+    if (firstLineEnd >= 0 && fenceEnd > firstLineEnd) {
+      return JSON.parse(extracted.slice(firstLineEnd + 1, fenceEnd).trim()) as unknown;
     }
   }
   return JSON.parse(extracted) as unknown;
