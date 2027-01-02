@@ -77,7 +77,7 @@ export function parseAgentProposal(
   }
   if (typeof value.summary !== "string" || !value.summary.trim()) errors.push("summary 必须是非空字符串。");
   if (typeof value.rationale !== "string" || !value.rationale.trim()) errors.push("rationale 必须是非空字符串。");
-  if (!Array.isArray(value.changes) || value.changes.length === 0) errors.push("changes 必须至少包含一项变更。");
+  if (!Array.isArray(value.changes)) errors.push("changes 必须是数组；无可执行变更时可为空数组。");
   else value.changes.forEach((change, index) => {
     if (!isRecord(change)) { errors.push(`changes[${index}] 必须是对象。`); return; }
     if (!["replace", "add", "remove"].includes(String(change.op))) errors.push(`changes[${index}].op 不受支持。`);
