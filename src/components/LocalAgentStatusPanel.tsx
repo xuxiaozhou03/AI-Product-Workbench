@@ -52,7 +52,7 @@ export default function LocalAgentStatusPanel() {
                 <strong>{agent.name}</strong>
                 <span style={{ color: ready ? "#16a34a" : "var(--muted-foreground, #6b7280)", whiteSpace: "nowrap" }}>{statusLabel[agent.status]}</span>
               </div>
-              <div style={{ marginTop: 3, fontSize: 11, lineHeight: 1.45, color: "var(--muted-foreground, #6b7280)" }}>{agent.detail}</div>
+              <div style={{ marginTop: 3, fontSize: 11, lineHeight: 1.45, color: "var(--muted-foreground, #6b7280)" }}>{agent.status === "not_installed" ? "未发现官方命令行工具，可从官方渠道安装后重新检测。" : agent.status === "not_authenticated" ? "请在官方 CLI 终端完成登录，再回到这里重新检测。" : agent.detail}</div>
               {agent.version && <div style={{ marginTop: 2, fontSize: 10, color: "var(--muted-foreground, #9ca3af)" }}>{agent.version}</div>}
             </div>
           </div>
