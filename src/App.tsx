@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { transitionAgentRun } from "./domain/agent-run-lifecycle";
 import { cancelLocalAgentProcess, startLocalAgentProcess, subscribeToAgentProcessEvents, type AgentProcessEvent, type LocalAgentId } from "./infrastructure/agent/local-agent-process";
 import { discoverLocalAgents } from "./infrastructure/agent/local-agent-discovery";
@@ -258,6 +258,7 @@ function App() {
   const [agentRuns, setAgentRuns] = useState<AgentRun[]>([]);
   const [agentRunsLoading, setAgentRunsLoading] = useState(false);
   const [agentOutputByRun, setAgentOutputByRun] = useState<Record<string, string>>({});
+  const agentOutputRef = useRef<Record<string, string>>({});
   const [localAgentChoice, setLocalAgentChoice] = useState<LocalAgentId>("codex");
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -556,12 +557,13 @@ function App() {
       const updated = await sqliteAgentRunRepository.updateIfStatus(running, "queued");
       if (!updated) throw new Error("任务状态已变化，请刷新后重试。");
       setAgentRuns((current) => current.map((item) => item.id === run.id ? running : item));
+      agentOutputRef.current[run.id] = "";
       setAgentOutputByRun((current) => ({ ...current, [run.id]: "" }));
       const requirement = requirements.find((item) => item.id === selectedId);
       const executionPrompt = [
         "你正在 AI 产品经理工作台中执行一个只读分析任务。",
         "请勿尝试修改文件、执行写操作或调用外部服务；只输出结构化、可审阅的建议。",
-        "项目：" + (projectName || "当前项目"),
+        "项目：客户管理系统（当前工作区）",
         "需求：" + (requirement?.title ?? selectedId),
         "需求描述：" + (requirement?.desc ?? ""),
         "任务类型：" + run.taskType,
@@ -613,7 +615,7 @@ function App() {
       if (!["succeeded", "failed", "cancelled"].includes(event.kind)) return;
       const current = await sqliteAgentRunRepository.getById(event.runId).catch(() => null);
       if (!current || current.status !== "running") return;
-      const outputText = agentOutputByRun[event.runId] ?? "";
+      const outputText = agentOutputRef.current[event.runId] ?? "";
       const nextStatus = event.kind as "succeeded" | "failed" | "cancelled";
       const next = transitionAgentRun(current, nextStatus, new Date().toISOString(), {
         ...(nextStatus === "failed" ? { error: event.message || "本机 Agent 执行失败" } : {}),
@@ -629,7 +631,7 @@ function App() {
     }).then((dispose) => { if (active) unlisten = dispose; else dispose(); })
       .catch((error) => setPersistenceError(error instanceof Error ? error.message : String(error)));
     return () => { active = false; unlisten?.(); };
-  }, [agentOutputByRun]);
+  }, []);
 
   const cancelQueuedAgentRun = async (run: AgentRun) => {
     if (run.status !== "queued") return;
