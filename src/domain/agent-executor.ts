@@ -1,9 +1,11 @@
 import type { AgentRun, ConversationMessage } from "./model";
 
 /**
- * Provider-neutral contract for one model execution.
- * Implementations own provider credentials, transport, retries and response parsing.
- * They must honor AbortSignal and must not persist workspace changes directly.
+ * Host-local Agent execution contract.
+ * Implementations invoke an installed, user-authenticated local Agent runtime (for example
+ * Claude Code CLI or OpenAI Codex CLI); the workbench does not own model credentials
+ * or call provider APIs directly. Adapters must honor AbortSignal and must not persist
+ * workspace changes directly.
  */
 export interface AgentExecutionRequest {
   run: AgentRun;
@@ -25,7 +27,8 @@ export interface AgentExecutionResult {
     payload: Record<string, unknown>;
     rationale: string;
   }>;
-  provider?: string;
+  /** Identifies the local runtime adapter, not a hosted API provider. */
+  runtime?: "claude-code" | "codex" | string;
   model?: string;
   usage?: {
     inputTokens?: number;
