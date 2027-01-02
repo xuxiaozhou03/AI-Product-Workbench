@@ -984,6 +984,11 @@ pub fn run() {
         description: "add_requirement_unit_traceability",
         sql: include_str!("../migrations/003_requirement_unit_traceability.sql"),
         kind: MigrationKind::Up,
+    }, Migration {
+        version: 4,
+        description: "persist_agent_run_input_and_output",
+        sql: include_str!("../migrations/004_agent_run_io.sql"),
+        kind: MigrationKind::Up,
     }];
     tauri::Builder::default()
         .manage(AgentProcessRegistry::default())
