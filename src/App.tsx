@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { transitionAgentRun } from "./domain/agent-run-lifecycle";
+import LocalAgentStatusPanel from "./components/LocalAgentStatusPanel";
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentRun, Conversation, ConversationMessage, DesignSystemVersion, PRDVersion, PrototypeVersion, TechConfigVersion, Project, Requirement as DomainRequirement, RequirementUnit } from "./domain/model";
 import type { PRDDocument } from "./domain/prd-document";
@@ -893,6 +894,7 @@ function App() {
           <div className="side-label side-label-spaced">项目资产</div>
           <button className="nav-item" onClick={() => setActiveNav("requirements")}><FolderKanban size={18}/><span>原型与交付物</span></button>
           <button className="nav-item" onClick={() => setActiveNav("requirements")}><Activity size={18}/><span>变更记录</span></button>
+          <LocalAgentStatusPanel />
           <div className="sidebar-bottom">
             <div className="usage-card"><div className="usage-head"><span>本项目进度</span><span>68%</span></div><div className="progress-track"><i/></div><p>4 项需求 · 2 项已完成</p></div>
             <button className="nav-item"><Settings2 size={18}/><span>项目设置</span></button>
