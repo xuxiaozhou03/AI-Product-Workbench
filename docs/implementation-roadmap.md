@@ -194,3 +194,11 @@
 - AgentRun Repository 新增条件更新接口 `updateIfStatus`，SQL 使用 `UPDATE ... WHERE id=? AND status=?`，以数据库实际受影响行数判断是否成功，避免基于过期 UI 快照覆盖其他状态变更。
 - queued 任务取消入口改用条件更新；若状态已被其他操作推进，则重新读取数据库最新记录并提示未覆盖其他操作。
 - 该保护目前覆盖前端 queued 取消入口；后台 Worker、租约/心跳、任务恢复和重复执行幂等仍未实现。通用 `update` 仍保留给非并发敏感场景，后续真实执行器必须统一经受控状态转换 API。
+
+## 2027-01-02 Agent 执行契约与生命周期测试
+
+- 引入 Vitest，新增 AgentRun 生命周期单元测试，覆盖 queued 启动、waiting_confirmation 恢复、失败收尾、失败重试清理旧元数据、终态保护和纯函数不修改输入。
+- 测试发现并修复失败重试时旧 error 可能被重新带回的问题：failed → queued 现在会清空 error、startedAt、finishedAt。
+- CI 前端 job 新增 `npm test`，生命周期测试成为每次 main/PR 校验的一部分。
+- 新增 provider-neutral `AgentExecutor` 接口，定义执行请求、上下文、对话消息、取消信号、助手回复与结构化变更提案。执行器不得直接持久化工作区，提案由应用层审核和落库。
+- 当前仅定义执行契约，尚无真实 Provider 适配器、密钥管理、后台 Worker、任务恢复/租约或审批界面；AgentRun 仍保持登记态，不会被误标为执行成功。
