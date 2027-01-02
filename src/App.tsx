@@ -617,10 +617,9 @@ function App() {
     void subscribeToAgentProcessEvents(async (event: AgentProcessEvent) => {
       if (!active) return;
       if (event.kind === "output" && event.text) {
-        setAgentOutputByRun((current) => ({
-          ...current,
-          [event.runId]: (current[event.runId] ?? "") + event.text,
-        }));
+        const accumulated = (agentOutputRef.current[event.runId] ?? "") + event.text;
+        agentOutputRef.current[event.runId] = accumulated;
+        setAgentOutputByRun((current) => ({ ...current, [event.runId]: accumulated }));
         return;
       }
       if (event.kind === "started" || event.kind === "output_truncated" || event.kind === "stream_error") {
