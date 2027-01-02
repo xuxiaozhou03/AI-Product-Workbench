@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { transitionAgentRun } from "./domain/agent-run-lifecycle";
+import { cancelLocalAgentProcess, startLocalAgentProcess, subscribeToAgentProcessEvents, type AgentProcessEvent, type LocalAgentId } from "./infrastructure/agent/local-agent-process";
+import { discoverLocalAgents } from "./infrastructure/agent/local-agent-discovery";
 import LocalAgentStatusPanel from "./components/LocalAgentStatusPanel";
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentRun, Conversation, ConversationMessage, DesignSystemVersion, PRDVersion, PrototypeVersion, TechConfigVersion, Project, Requirement as DomainRequirement, RequirementUnit } from "./domain/model";
@@ -255,6 +257,8 @@ function App() {
   const [persistedMessageCount, setPersistedMessageCount] = useState(0);
   const [agentRuns, setAgentRuns] = useState<AgentRun[]>([]);
   const [agentRunsLoading, setAgentRunsLoading] = useState(false);
+  const [agentOutputByRun, setAgentOutputByRun] = useState<Record<string, string>>({});
+  const [localAgentChoice, setLocalAgentChoice] = useState<LocalAgentId>("codex");
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -535,6 +539,97 @@ function App() {
       setPersistenceError(error instanceof Error ? error.message : String(error));
     }
   };
+
+  const runQueuedAgentRun = async (run: AgentRun) => {
+    if (run.status !== "queued") return;
+    try {
+      const agents = await discoverLocalAgents();
+      const selectedAgent = agents.find((agent) => agent.id === localAgentChoice);
+      if (!selectedAgent || selectedAgent.status !== "ready") {
+        throw new Error(selectedAgent?.detail || "所选本机 Agent 尚未安装并完成登录。");
+      }
+      const now = new Date().toISOString();
+      const running = transitionAgentRun(run, "running", now, {
+        modelProvider: localAgentChoice,
+        modelName: selectedAgent.version ?? undefined,
+      });
+      const updated = await sqliteAgentRunRepository.updateIfStatus(running, "queued");
+      if (!updated) throw new Error("任务状态已变化，请刷新后重试。");
+      setAgentRuns((current) => current.map((item) => item.id === run.id ? running : item));
+      setAgentOutputByRun((current) => ({ ...current, [run.id]: "" }));
+      const requirement = requirements.find((item) => item.id === selectedId);
+      const executionPrompt = [
+        "你正在 AI 产品经理工作台中执行一个只读分析任务。",
+        "请勿尝试修改文件、执行写操作或调用外部服务；只输出结构化、可审阅的建议。",
+        "项目：" + (projectName || "当前项目"),
+        "需求：" + (requirement?.title ?? selectedId),
+        "需求描述：" + (requirement?.desc ?? ""),
+        "任务类型：" + run.taskType,
+        "输入版本基线：" + JSON.stringify(run.inputBaseline),
+        "用户任务：" + run.inputPrompt,
+        "请按以下结构输出：结论、分析依据、建议变更、风险与待确认问题。不要声称已经修改正式产物。",
+      ].join("\n\n");
+      await startLocalAgentProcess(run.id, localAgentChoice, executionPrompt);
+      setMessages((current) => [...current, `本机 ${selectedAgent.name} 已启动任务：${run.inputPrompt}`]);
+    } catch (error) {
+      const latest = await sqliteAgentRunRepository.getById(run.id).catch(() => null);
+      if (latest?.status === "running") {
+        const failed = transitionAgentRun(latest, "failed", new Date().toISOString(), {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        await sqliteAgentRunRepository.updateIfStatus(failed, "running").catch(() => false);
+        setAgentRuns((current) => current.map((item) => item.id === run.id ? failed : item));
+      }
+      setPersistenceError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const cancelRunningAgentRun = async (run: AgentRun) => {
+    if (run.status !== "running") return;
+    try {
+      const cancelled = await cancelLocalAgentProcess(run.id);
+      if (!cancelled) setPersistenceError("未找到运行中的本机 Agent 进程。");
+    } catch (error) {
+      setPersistenceError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let active = true;
+    void subscribeToAgentProcessEvents(async (event: AgentProcessEvent) => {
+      if (!active) return;
+      if (event.kind === "output" && event.text) {
+        setAgentOutputByRun((current) => ({
+          ...current,
+          [event.runId]: (current[event.runId] ?? "") + event.text,
+        }));
+        return;
+      }
+      if (event.kind === "started" || event.kind === "output_truncated" || event.kind === "stream_error") {
+        if (event.message) setPersistenceError(event.message);
+        return;
+      }
+      if (!["succeeded", "failed", "cancelled"].includes(event.kind)) return;
+      const current = await sqliteAgentRunRepository.getById(event.runId).catch(() => null);
+      if (!current || current.status !== "running") return;
+      const outputText = agentOutputByRun[event.runId] ?? "";
+      const nextStatus = event.kind as "succeeded" | "failed" | "cancelled";
+      const next = transitionAgentRun(current, nextStatus, new Date().toISOString(), {
+        ...(nextStatus === "failed" ? { error: event.message || "本机 Agent 执行失败" } : {}),
+      });
+      const completed = { ...next, outputText };
+      const saved = await sqliteAgentRunRepository.updateIfStatus(completed, "running").catch(() => false);
+      if (saved) {
+        setAgentRuns((items) => items.map((item) => item.id === event.runId ? completed : item));
+        setMessages((items) => [...items, nextStatus === "succeeded"
+          ? "本机 Agent 已完成任务，结果已保存为待审阅输出。"
+          : nextStatus === "cancelled" ? "本机 Agent 任务已取消。" : "本机 Agent 执行失败：" + (event.message ?? "未知错误")]);
+      }
+    }).then((dispose) => { if (active) unlisten = dispose; else dispose(); })
+      .catch((error) => setPersistenceError(error instanceof Error ? error.message : String(error)));
+    return () => { active = false; unlisten?.(); };
+  }, [agentOutputByRun]);
 
   const cancelQueuedAgentRun = async (run: AgentRun) => {
     if (run.status !== "queued") return;
