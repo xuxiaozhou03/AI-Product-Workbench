@@ -14,6 +14,26 @@
 
 上述是开放的能力边界，不代表每一种产品都已经有可用适配器。能否复用某项官方订阅额度，取决于官方工具是否提供受支持的调用入口；不能仅凭用户拥有订阅就假定第三方应用可以直接调用。对没有公开集成接口的桌面应用，不将私有协议逆向、读取私有凭据或模拟登录作为默认方案。
 
+## 产品体验决策：零配置发现与复用本机登录态
+
+工作台不建立自己的 AI 账号体系，不要求用户在工作台注册、登录或重复完成 OAuth，也不把 API Key 作为首次使用前提。默认采用“本机自动发现、状态检测、直接复用”的体验：
+
+1. 应用启动或用户主动刷新时，检测受支持的本地 Agent/CLI 是否已安装。
+2. 通过官方 CLI 提供的状态命令或公开接口检测是否已登录、是否可执行；只读取检测结果，不读取、复制或解析 CLI 的私有认证文件。
+3. 若已安装且已登录，直接使用该 CLI 自己管理的认证状态执行任务；工作台不另存其 token/cookie。
+4. 若已安装但未登录，只提示“请先在官方工具中完成登录”，可提供官方命令/文档入口；不在工作台内嵌登录流程，也不自动替用户登录。
+5. 若未安装，显示未检测到及官方安装指引；不阻止用户继续使用其他可用执行器。
+6. 本地执行器不可用时，明确提示原因，不静默切换到 API、其他供应商或付费连接。
+
+### 重要的产品与技术边界
+
+- “ChatGPT 可用”在第一期具体指检测到受支持的 Codex 本地执行环境及其有效 ChatGPT 登录，而不是假设普通 ChatGPT 聊天桌面应用的对话窗口可被第三方程序调用。
+- OpenAI 官方说明 Codex CLI、ChatGPT 桌面端 Codex 和 IDE 扩展支持 ChatGPT 登录，并共享相关登录状态；工作台应通过 Codex 官方 CLI/受支持接口复用，不自行实现 OAuth 或读取凭据。
+- “Claude 可用”在第一期具体指检测到已安装并登录的 Claude Code CLI。Claude Desktop 普通聊天会话不等同于 Claude Code CLI 登录，也不自动构成可供第三方调用的 Agent 接口。
+- Claude Code 与 Codex 的安装、登录、权限和订阅权益均由官方工具管理。工作台只调用官方支持的本地执行入口，并展示其检测状态。
+- 用户可能在官方工具中已登录，但本机缺少 CLI/Agent 执行入口；此时不能仅凭桌面应用登录状态推断工作台可调用。
+- 不实现 GUI 点击/键盘模拟、私有网络协议、私有 token 提取或认证文件复制。若官方后续提供稳定公开的桌面应用集成接口，再增加对应适配器。
+
 ## 核心抽象：执行器、连接配置、模型配置分离
 
 React 工作台 → AgentOrchestrator → Executor Registry → Connection Profile / Model Profile → AgentExecutionRequest / Result → 结构化提案校验 → 用户确认 → 工作台版本化保存
@@ -26,7 +46,7 @@ React 工作台 → AgentOrchestrator → Executor Registry → Connection Profi
 
 ### 2. Connection Profile（连接配置）
 
-描述“连接到哪里、如何认证”，包括执行器类型、endpoint、认证引用、超时、代理等。API Key 等秘密不能明文写入 SQLite、项目备份、日志或普通配置文件；需要使用系统密钥链/安全凭据存储，配置中只保留 secret reference。对 CLI 自己管理的订阅登录，不读取或复制其凭据。
+描述“连接到哪里、如何认证”，包括执行器类型、endpoint、认证引用、超时、代理等。对于本地官方 CLI，默认不要求用户创建连接配置：执行器通过官方命令检测并复用其自身登录状态，工作台不读取或复制凭据。只有用户主动选择 API/第三方连接时，才需要配置连接信息；API Key 等秘密不能明文写入 SQLite、项目备份、日志或普通配置文件，需要使用系统密钥链/安全凭据存储，配置中只保留 secret reference。
 
 ### 3. Model Profile（模型配置）
 
@@ -59,7 +79,9 @@ React 工作台 → AgentOrchestrator → Executor Registry → Connection Profi
 
 ### H-0：通用连接与执行器模型
 - 定义 ExecutorDescriptor、ConnectionProfile、ModelProfile 和能力声明。
-- 支持添加/编辑/禁用连接配置；秘密存系统密钥链，备份不携带秘密。
+- 默认自动发现本地官方 Agent，检测安装和登录状态；已可用时无需用户配置或在工作台登录。
+- 本地 CLI 自行管理认证；工作台不读取、复制或保存官方凭据。
+- 只有用户主动选择 API/第三方连接时，才展示可选连接配置；秘密存系统密钥链，备份不携带秘密。
 - 支持执行器检测、连接测试、模型 ID 手动填写/可选发现。
 - 首批验证 Claude Code、Codex CLI、OpenAI-compatible endpoint、本地模型 endpoint 的接入可行性，不把它们写成永久白名单。
 
@@ -81,4 +103,4 @@ React 工作台 → AgentOrchestrator → Executor Registry → Connection Profi
 
 ## 当前状态
 
-当前仓库已定义基础 AgentExecutionRequest/Result 和 AgentRun 生命周期，但尚未实现连接配置、执行器注册表、系统密钥链、本地 CLI 进程管理、HTTP adapter、模型发现或提案审批。接入策略已经确定为开放式、多执行器、多连接、多模型；不得将 queued 任务描述为已经真实执行。
+当前仓库已定义基础 AgentExecutionRequest/Result 和 AgentRun 生命周期，但尚未实现本机 Agent 自动发现、登录状态检测、执行器注册表、本地 CLI 进程管理、HTTP adapter、模型发现或提案审批。默认产品体验已确定为零配置复用本机官方 Agent 登录态；API/第三方连接仅作为可选路径。不得将 queued 任务描述为已经真实执行。
