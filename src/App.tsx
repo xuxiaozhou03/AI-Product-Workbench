@@ -521,6 +521,7 @@ function App() {
         agentType,
         taskType,
         status: "queued",
+        inputPrompt: prompt,
         inputBaseline: {
           ...(prd?.currentVersionId ? { prdVersionId: prd.currentVersionId } : {}),
           ...(prototype?.currentVersionId ? { prototypeVersionId: prototype.currentVersionId } : {}),
