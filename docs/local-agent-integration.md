@@ -34,6 +34,16 @@
 - 用户可能在官方工具中已登录，但本机缺少 CLI/Agent 执行入口；此时不能仅凭桌面应用登录状态推断工作台可调用。
 - 不实现 GUI 点击/键盘模拟、私有网络协议、私有 token 提取或认证文件复制。若官方后续提供稳定公开的桌面应用集成接口，再增加对应适配器。
 
+## 已实现：本机 Agent 自动发现（第一版）
+
+- Tauri Rust 命令 `discover_local_agents` 在宿主机 PATH 中查找 `codex` 与 `claude` 可执行文件。
+- 分别运行官方版本命令（`codex --version` / `claude --version`）和登录状态命令（`codex login status` / `claude auth status`）。
+- 检测命令不经过 shell 拼接；每条命令有 6 秒超时，超时会终止子进程。
+- 仅向前端返回工具 ID、名称、状态、版本和诊断说明，不返回认证命令原始输出，不读取或复制认证文件。
+- UI 在工作区侧栏展示可使用、未安装、未登录、不可用和检测失败状态，并允许手动重新检测。
+- 浏览器预览环境没有 Tauri 宿主命令时，会显示检测错误；自动发现能力仅在桌面应用中可用。
+- 当前只实现发现和认证状态检测，尚未实现 Agent 任务进程启动、流式输出、任务取消或真实产物提案。
+
 ## 核心抽象：执行器、连接配置、模型配置分离
 
 React 工作台 → AgentOrchestrator → Executor Registry → Connection Profile / Model Profile → AgentExecutionRequest / Result → 结构化提案校验 → 用户确认 → 工作台版本化保存
