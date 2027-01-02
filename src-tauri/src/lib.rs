@@ -626,6 +626,123 @@ fn apply_pending_workspace_restore(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalAgentStatus {
+    id: String,
+    name: String,
+    status: String,
+    installed: bool,
+    authenticated: bool,
+    executable_path: Option<String>,
+    version: Option<String>,
+    detail: String,
+}
+
+fn find_executable(program: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    #[cfg(windows)]
+    let extensions: Vec<String> = std::env::var("PATHEXT")
+        .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string())
+        .split(';').map(|value| value.to_string()).collect();
+    #[cfg(not(windows))]
+    let extensions: Vec<String> = vec![String::new()];
+    for directory in std::env::split_paths(&path_var) {
+        let direct = directory.join(program);
+        if direct.is_file() { return Some(direct); }
+        for extension in &extensions {
+            let candidate = directory.join(format!("{program}{extension}"));
+            if candidate.is_file() { return Some(candidate); }
+        }
+    }
+    None
+}
+
+fn run_agent_check(executable: &Path, args: &[&str]) -> Result<std::process::Output, String> {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(executable)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(6);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().map_err(|error| error.to_string()),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("检测命令超时".to_string());
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error.to_string());
+            }
+        }
+    }
+}
+
+fn inspect_local_agent(
+    id: &str,
+    name: &str,
+    executable_name: &str,
+    version_args: &[&str],
+    auth_args: &[&str],
+) -> LocalAgentStatus {
+    let Some(executable) = find_executable(executable_name) else {
+        return LocalAgentStatus {
+            id: id.to_string(), name: name.to_string(), status: "not_installed".to_string(),
+            installed: false, authenticated: false, executable_path: None, version: None,
+            detail: "未检测到本地命令行工具".to_string(),
+        };
+    };
+    let version = match run_agent_check(&executable, version_args) {
+        Ok(output) if output.status.success() => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            Some(text.lines().next().unwrap_or("").trim().chars().take(100).collect::<String>())
+        }
+        _ => None,
+    };
+    if version.is_none() {
+        return LocalAgentStatus {
+            id: id.to_string(), name: name.to_string(), status: "unavailable".to_string(),
+            installed: true, authenticated: false, executable_path: Some(executable.to_string_lossy().to_string()),
+            version: None, detail: "已发现命令，但版本检测失败".to_string(),
+        };
+    }
+    match run_agent_check(&executable, auth_args) {
+        Ok(output) if output.status.success() => LocalAgentStatus {
+            id: id.to_string(), name: name.to_string(), status: "ready".to_string(),
+            installed: true, authenticated: true, executable_path: Some(executable.to_string_lossy().to_string()),
+            version, detail: "已安装，官方 CLI 登录状态检测通过".to_string(),
+        },
+        Ok(_) => LocalAgentStatus {
+            id: id.to_string(), name: name.to_string(), status: "not_authenticated".to_string(),
+            installed: true, authenticated: false, executable_path: Some(executable.to_string_lossy().to_string()),
+            version, detail: "已安装，请在官方 CLI 中完成登录".to_string(),
+        },
+        Err(error) => LocalAgentStatus {
+            id: id.to_string(), name: name.to_string(), status: "check_failed".to_string(),
+            installed: true, authenticated: false, executable_path: Some(executable.to_string_lossy().to_string()),
+            version, detail: format!("登录状态检测失败：{error}"),
+        },
+    }
+}
+
+#[tauri::command]
+fn discover_local_agents() -> Vec<LocalAgentStatus> {
+    vec![
+        inspect_local_agent("codex", "ChatGPT / Codex", "codex", &["--version"], &["login", "status"]),
+        inspect_local_agent("claude-code", "Claude Code", "claude", &["--version"], &["auth", "status"]),
+    ]
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let migrations = vec![Migration {
@@ -664,7 +781,8 @@ pub fn run() {
             read_asset,
             cleanup_temporary_assets,
             export_workspace_backup,
-            stage_workspace_restore
+            stage_workspace_restore,
+            discover_local_agents
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
