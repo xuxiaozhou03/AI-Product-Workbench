@@ -1053,11 +1053,28 @@ function App() {
                     <span>Agent 任务队列</span>
                     <div>
                       <strong>{agentRunsLoading ? "正在读取…" : `${agentRuns.length} 条任务记录`}</strong>
-                      <p>当前仅登记任务与输入版本基线；没有连接真实模型，不会伪报运行成功。</p>
+                      <p>任务通过本机已登录的官方 CLI 执行。当前采用只读权限；执行结果只保存为待审阅文本，不会自动改写 PRD 或原型。</p>
+                      <div style={{display:"flex",alignItems:"center",gap:8,marginTop:8}}>
+                        <label style={{fontSize:12,color:"var(--muted,#777)"}}>执行器</label>
+                        <select value={localAgentChoice} onChange={(event)=>setLocalAgentChoice(event.target.value as LocalAgentId)} style={{padding:"6px 8px",border:"1px solid var(--border,#ddd)",borderRadius:6,background:"var(--surface,#fff)"}}>
+                          <option value="codex">Codex CLI</option>
+                          <option value="claude-code">Claude Code</option>
+                        </select>
+                      </div>
                       {agentRuns.slice(0,5).map(run=>(
-                        <div key={run.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginTop:6}}>
-                          <small>{run.taskType} · {run.status==="queued"?"待执行":run.status==="cancelled"?"已取消":run.status} · {new Date(run.createdAt).toLocaleString("zh-CN")}</small>
-                          {run.status==="queued"&&<button className="confirm-link" onClick={()=>void cancelQueuedAgentRun(run)}>取消任务</button>}
+                        <div key={run.id} style={{display:"grid",gap:6,marginTop:10,padding:"9px 10px",border:"1px solid var(--border,#e7e7ec)",borderRadius:8}}>
+                          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
+                            <small>{run.taskType} · {run.status==="queued"?"待执行":run.status==="running"?"执行中":run.status==="waiting_confirmation"?"待确认":run.status==="succeeded"?"已完成":run.status==="cancelled"?"已取消":"执行失败"} · {new Date(run.createdAt).toLocaleString("zh-CN")}</small>
+                            <div style={{display:"flex",gap:8}}>
+                              {run.status==="queued"&&<button className="confirm-link" onClick={()=>void runQueuedAgentRun(run)}>执行</button>}
+                              {run.status==="queued"&&<button className="confirm-link" onClick={()=>void cancelQueuedAgentRun(run)}>取消</button>}
+                              {run.status==="running"&&<button className="confirm-link" onClick={()=>void cancelRunningAgentRun(run)}>停止</button>}
+                            </div>
+                          </div>
+                          <small style={{color:"var(--muted,#777)"}}>{run.inputPrompt}</small>
+                          {run.status==="running"&&<pre style={{whiteSpace:"pre-wrap",maxHeight:140,overflowY:"auto",margin:0,fontSize:11}}>{agentOutputByRun[run.id]||"等待本机 Agent 输出…"}</pre>}
+                          {run.outputText&&<details><summary style={{cursor:"pointer",fontSize:12}}>查看执行结果</summary><pre style={{whiteSpace:"pre-wrap",maxHeight:240,overflowY:"auto",fontSize:12}}>{run.outputText}</pre></details>}
+                          {run.error&&<small style={{color:"#b45309"}}>{run.error}</small>}
                         </div>
                       ))}
                     </div>
