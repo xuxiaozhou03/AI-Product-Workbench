@@ -1064,11 +1064,17 @@ mod tests {
         connection.execute_batch("INSERT INTO projects(id,name,created_at,updated_at) VALUES('p1','Project','now','now');").unwrap();
         connection.execute_batch("INSERT INTO requirements(id,project_id,requirement_key,title,status,created_at,updated_at) VALUES('r1','p1','REQ-001','Legacy','draft','now','now');").unwrap();
         connection.execute_batch(include_str!("../migrations/003_requirement_unit_traceability.sql")).unwrap();
+        connection.execute_batch(include_str!("../migrations/004_agent_run_io.sql")).unwrap();
         let columns: i64 = connection.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('requirement_units') WHERE name IN ('acceptance_criteria_json','prototype_mapping_json')",
             [], |row| row.get(0),
         ).unwrap();
         assert_eq!(columns, 2);
+        let agent_columns: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('agent_runs') WHERE name IN ('input_prompt','output_text')",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(agent_columns, 2);
         let project_count: i64 = connection.query_row("SELECT COUNT(*) FROM projects WHERE id='p1'", [], |row| row.get(0)).unwrap();
         assert_eq!(project_count, 1);
     }
