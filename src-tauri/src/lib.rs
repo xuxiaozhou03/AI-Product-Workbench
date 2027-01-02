@@ -748,6 +748,7 @@ fn discover_local_agents() -> Vec<LocalAgentStatus> {
 #[derive(Default)]
 struct AgentProcessRegistry {
     children: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::process::Child>>>,
+    cancelled: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -886,6 +887,7 @@ fn start_agent_process(
     });
 
     let children = registry.children.clone();
+    let cancelled = registry.cancelled.clone();
     let app_handle = app.clone();
     let run_id = input.run_id;
     std::thread::spawn(move || loop {
@@ -918,6 +920,14 @@ fn start_agent_process(
             }
         };
         if let Some(result) = result {
+            let was_cancelled = cancelled.lock().map(|mut ids| ids.remove(&run_id)).unwrap_or(false);
+            if was_cancelled {
+                emit_agent_event(&app_handle, AgentProcessEvent {
+                    run_id: run_id.clone(), kind: "cancelled".into(), stream: None,
+                    text: None, exit_code: None, message: None,
+                });
+                break;
+            }
             match result {
                 Ok(code) if code == Some(0) => emit_agent_event(&app_handle, AgentProcessEvent {
                     run_id: run_id.clone(), kind: "succeeded".into(), stream: None,
@@ -950,6 +960,7 @@ fn cancel_agent_process(
     match children.get_mut(&run_id) {
         Some(child) => {
             child.kill().map_err(|error| format!("终止 Agent 进程失败：{error}"))?;
+            registry.cancelled.lock().map_err(|_| "Agent 取消状态不可用")?.insert(run_id);
             Ok(true)
         }
         None => Ok(false),
