@@ -114,3 +114,20 @@ React 工作台 → AgentOrchestrator → Executor Registry → Connection Profi
 ## 当前状态
 
 当前仓库已定义基础 AgentExecutionRequest/Result 和 AgentRun 生命周期，但尚未实现本机 Agent 自动发现、登录状态检测、执行器注册表、本地 CLI 进程管理、HTTP adapter、模型发现或提案审批。默认产品体验已确定为零配置复用本机官方 Agent 登录态；API/第三方连接仅作为可选路径。不得将 queued 任务描述为已经真实执行。
+
+## 已实现：本机 Agent 受控执行骨架（第二版）
+
+- AgentRun 持久化原始任务指令和最终输出文本（SQLite migration v4）。
+- 任务可从队列手动启动，先确认所选官方 CLI 处于 ready 状态，再将 queued 原子迁移为 running。
+- Codex 使用 `codex exec --ephemeral --ignore-user-config --sandbox read-only --json`；Claude Code 使用 `claude --print --output-format stream-json --verbose --permission-mode plan --permission-prompts none`，并限制内置工具为只读工具、拒绝 MCP 工具。
+- 两个 CLI 均在工作台 app data 下独立的空任务目录运行；工作台仅将当前需求描述、任务指令和版本基线摘要交给 Agent，不向 CLI 暴露 SQLite 数据库或正式资产目录。
+- stdout / stderr 通过 Tauri 事件流式回传；任务支持停止、10 分钟超时、每路输出最多保留 1 MB。超过输出上限后仍持续排空管道，避免子进程因管道阻塞而挂起。
+- 任务完成后将原始输出保存为 AgentRun.outputText，供用户审阅；不自动解析成 PRD / 原型提案，也不写入正式产物。
+- 应用关闭时尝试终止登记中的子进程。
+
+### 当前限制与下一步
+
+- 当前任务上下文仍是需求标题、描述、任务类型、用户指令和版本 ID 摘要；尚未把 PRD JSON、设计规范和技术配置的具体内容注入 Agent。
+- 当前只读执行模式不允许 Agent 直接生成文件补丁；输出先以文本形式留存。
+- 尚未实现跨重启恢复运行中任务的 reconcile、进程树级终止、结构化 JSON Schema 输出验证和提案审批入库。
+- Claude Code 运行时保留用户 CLI 的认证状态，但禁用 MCP 工具并限制内置工具；Codex 使用只读 sandbox 并忽略用户 config 文件（认证仍由 CODEX_HOME 管理）。
