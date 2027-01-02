@@ -31,11 +31,13 @@ const isStringArray = (value: unknown): value is string[] =>
 
 function extractJson(text: string): unknown {
   const trimmed = text.trim();
-  if (/^\\s*\\{[\\s\\S]*\\}\\s*$/.test(trimmed)) return JSON.parse(trimmed) as unknown;
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) return JSON.parse(trimmed) as unknown;
 
-  // Codex --json and Claude stream-json emit JSONL events; keep assistant-authored content only.
+  // Extract assistant-authored text from newline-delimited Codex/Claude events.
   const assistantText: string[] = [];
-  for (const line of trimmed.split(/\\r?\\n/)) {
+  for (const rawLine of trimmed.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
     try {
       const event: unknown = JSON.parse(line);
       if (!isRecord(event)) continue;
@@ -47,11 +49,18 @@ function extractJson(text: string): unknown {
           if (isRecord(part) && part.type === "text" && typeof part.text === "string") assistantText.push(part.text);
         }
       }
-    } catch { /* Ignore progress and incomplete JSONL lines. */ }
+    } catch { /* Ignore progress events and incomplete JSONL lines. */ }
   }
-  const extracted = assistantText.join("\\n").trim();
-  const fenced = extracted.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);
-  return JSON.parse(fenced?.[1] ?? extracted) as unknown;
+  const extracted = assistantText.join("\n").trim();
+  const fenceStart = extracted.indexOf("```");
+  if (fenceStart >= 0) {
+    const contentStart = extracted.indexOf("\n", fenceStart);
+    const fenceEnd = extracted.indexOf("```", contentStart + 1);
+    if (contentStart >= 0 && fenceEnd > contentStart) {
+      return JSON.parse(extracted.slice(contentStart + 1, fenceEnd).trim()) as unknown;
+    }
+  }
+  return JSON.parse(extracted) as unknown;
 }
 
 /** Parse and validate an Agent proposal without applying any change to persisted artifacts. */
