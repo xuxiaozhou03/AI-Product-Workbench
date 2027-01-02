@@ -799,7 +799,7 @@ fn start_agent_process(
         "codex" => (
             "codex",
             vec![
-                "exec".into(), "--ephemeral".into(), "--skip-git-repo-check".into(),
+                "exec".into(), "--ephemeral".into(), "--ignore-user-config".into(), "--skip-git-repo-check".into(),
                 "--sandbox".into(), "read-only".into(), "--json".into(), input.prompt.clone(),
             ],
         ),
@@ -808,7 +808,10 @@ fn start_agent_process(
             vec![
                 "--print".into(), "--output-format".into(), "stream-json".into(),
                 "--verbose".into(), "--permission-mode".into(), "plan".into(),
-                "--permission-prompts".into(), "none".into(), input.prompt.clone(),
+                "--permission-prompts".into(), "none".into(),
+                "--tools".into(), "Read,Glob,Grep".into(),
+                "--disallowedTools".into(), "mcp__*".into(),
+                input.prompt.clone(),
             ],
         ),
         _ => return Err("不支持的本机 Agent".to_string()),
