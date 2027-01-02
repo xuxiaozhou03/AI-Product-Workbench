@@ -851,7 +851,11 @@ fn start_agent_process(
         children.insert(input.run_id.clone(), child);
     }
 
-    for (stream_name, reader) in [("stdout", stdout), ("stderr", stderr)] {
+    let streams: [(&str, Box<dyn std::io::Read + Send>); 2] = [
+        ("stdout", Box::new(stdout)),
+        ("stderr", Box::new(stderr)),
+    ];
+    for (stream_name, reader) in streams {
         let app_handle = app.clone();
         let run_id = input.run_id.clone();
         std::thread::spawn(move || {
