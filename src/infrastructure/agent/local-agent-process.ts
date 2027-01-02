@@ -5,7 +5,7 @@ export type LocalAgentId = "codex" | "claude-code";
 
 export type AgentProcessEvent = {
   runId: string;
-  kind: "started" | "output" | "output_truncated" | "stream_error" | "succeeded" | "failed" | "cancelled";
+  kind: "started" | "output" | "output_truncated" | "stream_error" | "succeeded" | "failed" | "cancelled" | "timed_out";
   stream: "stdout" | "stderr" | null;
   text: string | null;
   exitCode: number | null;
