@@ -34,7 +34,7 @@ export function transitionAgentRun(
     : {};
   const error = nextStatus === "failed"
     ? details.error ?? run.error ?? "任务执行失败"
-    : nextStatus === "running" || nextStatus === "succeeded"
+    : nextStatus === "running" || nextStatus === "succeeded" || nextStatus === "queued"
       ? undefined
       : run.error;
 
